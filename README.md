@@ -22,7 +22,9 @@ Provide a mode-0600 `.env` in the stack directory with `Sites__law`, `Sites__tec
 NIM credential as Law. Set `Law__BridgeKey` only after enabling the Law bridge
 and provisioning its separate orchestrator credential. Rotate both deployments
 together when changing NIM credentials. Docker Compose sets `Law__BaseUrl`;
-override it for a different HTTPS origin.
+override it with `Law__BaseUrl` for a different HTTPS origin (no path, query,
+fragment or user info). All service and site keys must be distinct. The default
+NIM model is `nvidia/nemotron-3.5-lightning-30b-a3b`.
 
 ```sh
 docker compose up -d --build
@@ -44,22 +46,37 @@ The Dockge stack directory must contain the source files, Dockerfile, compose.ya
 ```
 
 `site` is `law`, `tech` or `hygiene`. `target` accepts these names or `auto`
-(default: classify with NIM). `language`: `en` (default), `uk`, `ru`. Optional
+(default: classify with NIM). `language`: `en`, `uk`, `ru`. If absent, use
+`Accept-Language` by preference, then English. Optional
 `country` is a two-letter code for Law. Questions contain 1–2000 characters.
 Response: `{agent,result}`, where `result` is text for tech/hygiene and a Law
 response object for law. 400 invalid input, 401 bad key, 403 site mismatch,
 429 capacity (10/min per site, 3 concurrent overall), 502 upstream failure,
-504 timeout. Never embed `X-Agent-Key` in browser code.
+504 timeout. Law 400 and 503 retain their status; Law 404 returns
+`404 {"error":"no_sources"}`. An incomplete answer or a claim referencing
+an unknown citation results in 502. A valid insufficient-evidence answer
+can have empty `sources` and `claims`. The entire request has a 150-second
+budget, classification at most 25 seconds and each HTTP call at most 125
+seconds. Never embed `X-Agent-Key` in browser code.
 Each direct NVIDIA call retries HTTP 429 up to three times after 1, 2 and
 4 seconds plus 0–200 ms jitter. `Retry-After` takes precedence when longer.
 Once the 15-second delay budget or attempts run out, the client receives 429.
 Law handles its own retries; its 429 is passed through immediately.
-Run offline checks with `dotnet run --project tests/RetryChecks`.
+Run HTTP tests with `dotnet test Meridian.slnx -c Release` and adapter checks
+with `dotnet run --project tests/RetryChecks`. Both use synthetic responses.
 
 `GET /health` checks the process. `/health/ready` and `/api/agents/status`
 use a Law readiness probe every 30 seconds, including the heartbeat if enabled.
+Only a complete probe counts; a failure clears readiness immediately and a
+stale success expires after 90 seconds.
 The count covers the external Law service only. Local prompts have no independent
 heartbeat. Readiness does not consume NIM credits or guarantee provider availability.
+
+The .NET meter `Meridian.Routing` records completed router calls and latency
+(`meridian.requests`, `meridian.duration` in seconds, by agent and status)
+and `meridian.nvidia.retries`. These exclude requests rejected by middleware
+and client cancellations. Collect them with a .NET metrics listener. No question
+text, account identifiers or tokens are included in metric labels.
 
 ## Single sign-on
 
@@ -79,3 +96,9 @@ On the server, run `cd ~/meridian-auth` then `python3 invite.py` in a private
 interactive terminal. This creates an account, without sending email. Verify
 the recipient independently, deliver the temporary password privately and
 disable unclaimed accounts. The first login requires a password change.
+Save the temporary password privately before typing `CREATE`. If the connection
+breaks, inspect the account in the private admin console before retrying. If
+there is any doubt about its identity or the outcome, withhold the password.
+For a verified, unclaimed invitation, reset the password as temporary in
+Keycloak and deliver only the replacement. Never reset a claimed account as
+part of an invitation retry.

@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text.Json;
 using Microsoft.Extensions.Configuration;
 using Meridian.Application;
 using Meridian.Infrastructure;
@@ -10,37 +11,141 @@ var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<str
     ["Law:AccessKey"] = "test"
 }).Build();
 
-foreach (var (target, code, wait, count, expected) in new[]
+await Checks.Run(config);
+
+static class Checks
 {
-    ("tech", 429, 0, 2, AskStatus.Success),
-    ("law", 429, 0, 1, AskStatus.RateLimited),
-    ("hygiene", 429, 60, 1, AskStatus.RateLimited),
-    ("tech", 500, 0, 1, AskStatus.UpstreamFailure)
-})
-{
-    using var fake = new Fake(code, wait);
-    var router = new Router(new Upstream(fake, config));
-    var result = await router.Ask(new("test", "law", Target: target), CancellationToken.None);
-    if (result.Status != expected || fake.Calls != count)
-        throw new Exception($"Failed: {target}, HTTP {code}, {fake.Calls} calls, {result.Status}");
-    Console.WriteLine($"PASS {target} HTTP {code} -> {result.Status}, calls={fake.Calls}");
+    public static async Task Run(IConfiguration config)
+    {
+        foreach (var (target, code, wait, count, expected) in new[]
+        {
+            ("tech", 429, 0, 2, AskStatus.Success),
+            ("law", 429, 0, 1, AskStatus.RateLimited),
+            ("hygiene", 429, 60, 1, AskStatus.RateLimited),
+            ("tech", 500, 0, 1, AskStatus.UpstreamFailure)
+        })
+            await Check($"retry {target}/{code}", async () =>
+            {
+                using var fake = new Fake(code, wait);
+                var result = await new Router(new Upstream(fake, config))
+                    .Ask(new("test", "law", Target: target), CancellationToken.None);
+                Require(result.Status == expected && fake.Calls == count, $"{result.Status}, calls={fake.Calls}");
+            });
+
+        foreach (var (code, expected) in new[] { (400, AskStatus.LawBadRequest), (404, AskStatus.NoSources), (503, AskStatus.LawUnavailable) })
+            await Check($"Law HTTP {code} distinct", async () =>
+            {
+                using var fake = new Fake(code);
+                var router = new Router(new Upstream(fake, config));
+                var law = await router.Ask(new("q", "law", Target: "law"), CancellationToken.None);
+                Require(law.Status == expected && fake.Calls == 1, $"law={law.Status}");
+            });
+
+        foreach (var code in new[] { 429, 504 })
+            await Check($"Law HTTP {code}", async () =>
+            {
+                using var fake = new Fake(code);
+                var result = await new Router(new Upstream(fake, config))
+                    .Ask(new("q", "law", Target: "law"), CancellationToken.None);
+                var expected = code == 429 ? AskStatus.RateLimited : AskStatus.Timeout;
+                Require(result.Status == expected, result.Status.ToString());
+            });
+
+        foreach (var body in new[] { "{", """{"choices":[]}""", """{"choices":[{"message":{"content":" "}}]}""" })
+            await Check("invalid/incomplete completion JSON", async () =>
+            {
+                using var fake = new Fake(200, body: body);
+                var result = await new Router(new Upstream(fake, config))
+                    .Ask(new("q", "law", Target: "tech"), CancellationToken.None);
+                Require(result.Status == AskStatus.UpstreamFailure, result.Status.ToString());
+            });
+
+        foreach (var body in new[] { "{", """{"sources":[],"claims":[]}""",
+            """{"choices":[{"message":{"content":"ok"}}],"sources":[],"claims":[]}""",
+            """{"choices":[{"message":{"content":"ok"}}],"disclaimer":"info","sources":[],"claims":[{"text":"ok","citationIds":[]}]}""" })
+            await Check("invalid/incomplete Law JSON", async () =>
+            {
+                using var fake = new Fake(200, body: body);
+                var result = await new Router(new Upstream(fake, config))
+                    .Ask(new("q", "law", Target: "law"), CancellationToken.None);
+                Require(result.Status == AskStatus.UpstreamFailure, result.Status.ToString());
+            });
+
+        await Check("valid Law empty claims/sources and propagation", async () =>
+        {
+            using var fake = new Fake(200, body: """{"choices":[{"message":{"content":"insufficient"}}],"disclaimer":"info","sources":[],"claims":[]}""");
+            var result = await new Router(new Upstream(fake, config))
+                .Ask(new("q", "law", Language: "uk", Country: "ua", Target: "law"), CancellationToken.None);
+            using var sent = JsonDocument.Parse(fake.RequestBody!);
+            Require(result.Status == AskStatus.Success &&
+                sent.RootElement.GetProperty("interfaceLanguage").GetString() == "uk" &&
+                sent.RootElement.GetProperty("country").GetString() == "UA", "response or request fields invalid");
+        });
+
+        await Check("auto classification", async () =>
+        {
+            using var fake = new Fake(200, bodies: ["""{"choices":[{"message":{"content":"tech"}}]}""",
+                """{"choices":[{"message":{"content":"answer"}}]}"""]);
+            var result = await new Router(new Upstream(fake, config))
+                .Ask(new("q", "law"), CancellationToken.None);
+            Require(result.Status == AskStatus.Success && result.Agent == "tech" && fake.Calls == 2, result.Status.ToString());
+        });
+
+        foreach (var input in new[]
+        {
+            new AskRequest(" ", "law"), new AskRequest("q", "other"),
+            new AskRequest("q", "law", Language: "fr"), new AskRequest("q", "law", Country: "USA")
+        })
+            await Check("input validation", async () =>
+            {
+                using var fake = new Fake(200);
+                var result = await new Router(new Upstream(fake, config)).Ask(input, CancellationToken.None);
+                Require(result.Status is AskStatus.InvalidQuestion or AskStatus.InvalidParameters && fake.Calls == 0, result.Status.ToString());
+            });
+
+        await Check("request cancellation", async () =>
+        {
+            using var fake = new Fake(200, cancel: true);
+            using var cts = new CancellationTokenSource();
+            cts.Cancel();
+            try
+            {
+                await new Router(new Upstream(fake, config)).Ask(new("q", "law", Target: "tech"), cts.Token);
+                throw new Exception("cancellation was swallowed");
+            }
+            catch (OperationCanceledException) { }
+        });
+    }
+
+    private static async Task Check(string name, Func<Task> run)
+    {
+        await run();
+        Console.WriteLine($"PASS {name}");
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new Exception(message);
+    }
 }
 
-sealed class Fake(int code, int wait) : HttpMessageHandler, IHttpClientFactory
+sealed class Fake(int code, int wait = 0, string? body = null, string[]? bodies = null, bool cancel = false)
+    : HttpMessageHandler, IHttpClientFactory
 {
     public int Calls { get; private set; }
+    public string? RequestBody { get; private set; }
     public HttpClient CreateClient(string name) => new(this, false);
-    protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
     {
-        if (++Calls == 1)
-        {
-            var response = new HttpResponseMessage((HttpStatusCode)code);
-            if (wait > 0) response.Headers.RetryAfter = new(TimeSpan.FromSeconds(wait));
-            return Task.FromResult(response);
-        }
-        return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
-        {
-            Content = new StringContent("""{"choices":[{"message":{"content":"ok"}}]}""")
-        });
+        if (cancel) ct.ThrowIfCancellationRequested();
+        Calls++;
+        RequestBody = request.Content is null ? null : await request.Content.ReadAsStringAsync(ct);
+        var response = new HttpResponseMessage(Calls == 1 ? (HttpStatusCode)code : HttpStatusCode.OK);
+        if (wait > 0) response.Headers.RetryAfter = new(TimeSpan.FromSeconds(wait));
+        var content = bodies is not null && Calls <= bodies.Length ? bodies[Calls - 1] : body;
+        if (content is null && response.IsSuccessStatusCode) content = """{"choices":[{"message":{"content":"ok"}}]}""";
+        response.Content = new StringContent(content ?? "");
+        return response;
     }
 }

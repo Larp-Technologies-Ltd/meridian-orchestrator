@@ -39,10 +39,15 @@ if __name__ == "__main__":
     try:
         token = json.loads(request("/realms/master/protocol/openid-connect/token", form))["access_token"]
         temporary = secrets.token_urlsafe(24)
+        print("Save this temporary password privately before creating the account:", temporary)
+        if input("Type CREATE after saving it: ").strip() != "CREATE":
+            sys.exit("Cancelled. No account created.")
         request("/admin/realms/meridian/users", dict(
             username=email, email=email, enabled=True, emailVerified=False,
             requiredActions=["UPDATE_PASSWORD"],
             credentials=[dict(type="password", value=temporary, temporary=True)]), token)
     except urllib.error.HTTPError as e:
-        sys.exit(f"Keycloak returned HTTP {e.code}. No password displayed.")
-    print("Deliver privately to the intended user. Temporary password:", temporary)
+        sys.exit(f"Keycloak returned HTTP {e.code}. Do not deliver credentials. Verify the account in Keycloak.")
+    except (OSError, ValueError, KeyError):
+        sys.exit("Request outcome unknown. Verify the account in Keycloak before retrying or delivering credentials.")
+    print("Account created. Deliver the saved password privately to the verified recipient.")

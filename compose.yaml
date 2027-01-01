@@ -6,7 +6,7 @@ services:
     restart: unless-stopped
     env_file: .env
     environment:
-      Law__BaseUrl: https://law-api.samedy.xyz
+      Law__BaseUrl: ${Law__BaseUrl:-https://law-api.samedy.xyz}
       Logging__LogLevel__Default: Warning
     ports:
       - "127.0.0.1:18082:8080"

@@ -9,14 +9,14 @@ namespace Meridian.Infrastructure;
 public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) : IUpstream
 {
     private const string NvidiaUrl = "https://integrate.api.nvidia.com/v1/chat/completions";
-    private const string DefaultModel = "qwen/qwen4-35b-a3b";
+    private const string DefaultModel = "nvidia/nemotron-3.5-lightning-30b-a3b";
 
     public async Task<JsonElement> AskLaw(string question, string? country, string language, CancellationToken ct)
     {
         var baseUrl = config["Law:BaseUrl"];
         var key = config["Law:AccessKey"];
         if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri) ||
-            (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps) ||
+            !UpstreamValidation.IsHttpsOrigin(baseUri) ||
             string.IsNullOrWhiteSpace(key))
             throw new InvalidOperationException();
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "/api/ai/ask"));
@@ -33,10 +33,7 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
             throw new OperationCanceledException();
         response.EnsureSuccessStatusCode();
         using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
-        if (body.RootElement.ValueKind != JsonValueKind.Object ||
-            !body.RootElement.TryGetProperty("sources", out var sources) || sources.ValueKind != JsonValueKind.Array ||
-            !body.RootElement.TryGetProperty("claims", out var claims) || claims.ValueKind != JsonValueKind.Array)
-            throw new InvalidDataException();
+        UpstreamValidation.ValidateLaw(body.RootElement);
         return body.RootElement.Clone();
     }
 
@@ -97,6 +94,7 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
             response.Dispose();
             remaining -= delay;
             await Task.Delay(delay, ct);
+            RoutingMetrics.RecordRetry();
         }
     }
 }
