@@ -22,7 +22,15 @@ jobs:
             echo "::notice::NVIDIA_TEST_API_KEY missing; live NVIDIA check skipped."
             exit 0
           fi
-          docker run --rm -e NVIDIA_TEST_API_KEY -v "$PWD:/repo" -w /repo mcr.microsoft.com/dotnet/sdk:11.0 dotnet test Meridian.slnx -c Release --no-build --filter 'FullyQualifiedName~NvidiaLive'
+          docker run --rm -e NVIDIA_TEST_API_KEY -v "$PWD:/repo" -w /repo mcr.microsoft.com/dotnet/sdk:11.0 \
+            dotnet test tests/Meridian.Tests -c Release --filter 'FullyQualifiedName~NvidiaLive' \
+            --logger 'trx;LogFileName=nvidia.trx' --results-directory /repo/TestResults
+          python3 - <<'PY'
+          from xml.etree import ElementTree
+          results = ElementTree.parse("TestResults/nvidia.trx").findall(".//{*}UnitTestResult")
+          if len(results) != 1 or results[0].get("outcome") != "Passed":
+              raise SystemExit("Expected one successful NVIDIA test")
+          PY
       - run: docker run --rm -v "$PWD:/repo" -w /repo mcr.microsoft.com/dotnet/sdk:11.0 dotnet run --project tests/RetryChecks
       - run: docker build -t meridian-orchestrator:ci .
       - name: Check compose and authentication without provider credentials
