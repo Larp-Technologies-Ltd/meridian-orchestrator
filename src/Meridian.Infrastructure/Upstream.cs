@@ -11,6 +11,11 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
     private const string NvidiaUrl = "https://integrate.api.nvidia.com/v1/chat/completions";
     private const string DefaultModel = "nvidia/nemotron-3.5-lightning-30b-a3b";
 
+    // Generous ceilings for the expected JSON shapes; anything beyond this is a
+    // broken or hostile response and must not be buffered into memory.
+    public const int MaxLawResponseBytes = 4 * 1024 * 1024;
+    public const int MaxCompletionResponseBytes = 1024 * 1024;
+
     public async Task<JsonElement> AskLaw(string question, string? country, string language, CancellationToken ct)
     {
         var baseUrl = config["Law:BaseUrl"];
@@ -32,7 +37,7 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
         if (response.StatusCode == System.Net.HttpStatusCode.GatewayTimeout)
             throw new OperationCanceledException();
         response.EnsureSuccessStatusCode();
-        using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        using var body = await ReadJsonBoundedAsync(response.Content, MaxLawResponseBytes, ct);
         UpstreamValidation.ValidateLaw(body.RootElement);
         return body.RootElement.Clone();
     }
@@ -59,7 +64,7 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
         if (response.StatusCode == System.Net.HttpStatusCode.GatewayTimeout)
             throw new OperationCanceledException();
         response.EnsureSuccessStatusCode();
-        using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        using var body = await ReadJsonBoundedAsync(response.Content, MaxCompletionResponseBytes, ct);
         var root = body.RootElement;
         if (root.ValueKind != JsonValueKind.Object ||
             !root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array ||
@@ -71,6 +76,28 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
             string.IsNullOrWhiteSpace(content.GetString()) || content.GetString()!.Length > 32768)
             throw new InvalidDataException();
         return content.GetString()!;
+    }
+
+    /// <summary>
+    /// Parses JSON while bounding buffered memory: a declared length over the limit
+    /// or an actual stream exceeding it is rejected before the whole body is held.
+    /// </summary>
+    internal static async Task<JsonDocument> ReadJsonBoundedAsync(HttpContent content, int maxBytes,
+        CancellationToken ct)
+    {
+        if (content.Headers.ContentLength > maxBytes)
+            throw new InvalidDataException();
+        await using var stream = await content.ReadAsStreamAsync(ct);
+        var chunk = new byte[81920];
+        using var memory = new MemoryStream();
+        int read;
+        while ((read = await stream.ReadAsync(chunk, ct)) > 0)
+        {
+            if (memory.Length + read > maxBytes)
+                throw new InvalidDataException();
+            memory.Write(chunk, 0, read);
+        }
+        return JsonDocument.Parse(memory.GetBuffer().AsMemory(0, (int)memory.Length));
     }
 
     private static async Task<HttpResponseMessage> SendNvidia(HttpClient client, string key,

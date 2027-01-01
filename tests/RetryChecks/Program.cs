@@ -60,6 +60,22 @@ static class Checks
                 Require(result.Status == AskStatus.UpstreamFailure, result.Status.ToString());
             });
 
+        await Check("oversized completion response is rejected", async () =>
+        {
+            using var fake = new Fake(200, body: OversizedBody(Upstream.MaxCompletionResponseBytes));
+            var result = await new Router(new Upstream(fake, config))
+                .Ask(new("q", "law", Target: "tech"), CancellationToken.None);
+            Require(result.Status == AskStatus.UpstreamFailure, result.Status.ToString());
+        });
+
+        await Check("oversized Law response is rejected", async () =>
+        {
+            using var fake = new Fake(200, body: OversizedBody(Upstream.MaxLawResponseBytes));
+            var result = await new Router(new Upstream(fake, config))
+                .Ask(new("q", "law", Target: "law"), CancellationToken.None);
+            Require(result.Status == AskStatus.UpstreamFailure, result.Status.ToString());
+        });
+
         foreach (var body in new[] { "{", """{"sources":[],"claims":[]}""",
             """{"choices":[{"message":{"content":"ok"}}],"sources":[],"claims":[]}""",
             """{"choices":[{"message":{"content":"ok"}}],"disclaimer":"info","sources":[],"claims":[{"text":"ok","citationIds":[]}]}""" })
@@ -127,6 +143,9 @@ static class Checks
     {
         if (!condition) throw new Exception(message);
     }
+
+    private static string OversizedBody(int padding) =>
+        "{\"choices\":[{\"message\":{\"content\":\"" + new string('x', padding) + "\"}}]}";
 }
 
 sealed class Fake(int code, int wait = 0, string? body = null, string[]? bodies = null, bool cancel = false)
