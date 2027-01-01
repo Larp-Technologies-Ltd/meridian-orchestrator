@@ -25,7 +25,7 @@ builder.Services.AddRateLimiter(o =>
         { PermitLimit = 10, Window = TimeSpan.FromMinutes(1) }));
 });
 var app = builder.Build();
-using var slots = new SemaphoreSlim(3, 3);
+var slots = new FairSlots(TimeSpan.FromSeconds(5));
 app.UseRouting();
 app.Use(async (context, next) =>
 {
@@ -58,12 +58,14 @@ app.MapGet("/api/agents/status", (Availability status) =>
 });
 app.MapPost("/api/orchestrator/ask", async (AskRequest input, HttpContext context, Router router, CancellationToken ct) =>
 {
-    if (input.Site?.Trim().ToLowerInvariant() != (string)context.Items["site"]!) return Results.StatusCode(403);
-    if (!await slots.WaitAsync(0, ct)) return Results.StatusCode(429);
+    var site = (string)context.Items["site"]!;
+    if (input.Site?.Trim().ToLowerInvariant() != site) return Results.StatusCode(403);
+    var started = System.Diagnostics.Stopwatch.GetTimestamp();
+    if (!await slots.EnterAsync(site, ct)) return Results.StatusCode(429);
     try
     {
         input = input with { Language = input.Language ?? ErrorMessages.AcceptLanguage(context.Request.Headers.AcceptLanguage.ToString()) };
-        var result = await router.Ask(input, ct);
+        var result = await router.Ask(input, ct, System.Diagnostics.Stopwatch.GetElapsedTime(started));
         var language = ErrorMessages.Normalize(input.Language);
         IResult response = result.Status switch
         {
@@ -79,7 +81,7 @@ app.MapPost("/api/orchestrator/ask", async (AskRequest input, HttpContext contex
         };
         return response;
     }
-    finally { slots.Release(); }
+    finally { slots.Release(site); }
 }).WithMetadata(new SiteAccess()).RequireRateLimiting("ask");
 app.Run();
 

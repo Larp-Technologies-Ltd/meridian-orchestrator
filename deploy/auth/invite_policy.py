@@ -1,9 +1,6 @@
-"""Automated invitation lifecycle for the Meridian realm.
+"""Manual review of legacy Meridian invitations by the owner.
 
-Disables provably unaccepted invitations that have outlived their window,
-so access does not depend on someone remembering to revoke them. Runs from
-cron on the Docker host with the dedicated service account (see
-OPERATIONS.md) or interactively for the owner.
+Use an interactive terminal on the Docker host. Do not schedule this script.
 
 Safety rules, identical to invite.py's reissue guard:
 
@@ -85,7 +82,7 @@ def main(argv=None):
         parser.error("--max-age-days must be at least 1")
 
     try:
-        token = kcadmin.admin_token(args.base_url)
+        token = kcadmin.interactive_token(args.base_url)
         if args.revoke:
             user = find_invite_by_email(token, args.revoke, args.base_url)
             if not kcadmin.unaccepted_invite(user):
@@ -130,4 +127,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        sys.exit("Manual invitation review requires an interactive terminal.")
     sys.exit(main())

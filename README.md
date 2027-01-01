@@ -58,6 +58,11 @@ an unknown citation results in 502. A valid insufficient-evidence answer
 can have empty `sources` and `claims`. The entire request has a 150-second
 budget, classification at most 25 seconds and each HTTP call at most 125
 seconds. Never embed `X-Agent-Key` in browser code.
+One site can use all three slots when idle. Each authenticated site can queue
+three more requests for up to five seconds within the 150-second budget.
+On release, the site with the fewest active requests goes first, with FIFO
+for ties. Overflow and queue timeout return 429 without calling an upstream.
+The per-site minute limit counts requests before queue admission.
 Each direct NVIDIA call retries HTTP 429 up to three times after 1, 2 and
 4 seconds plus 0–200 ms jitter. `Retry-After` takes precedence when longer.
 Once the 15-second delay budget or attempts run out, the client receives 429.
@@ -118,11 +123,8 @@ to tech and hygiene access tokens. Existing realms need the same audience mapper
 on both clients; set Law `Bridge__ConsentAudience=meridian-consents` to enable it.
 This audience grants no chat access.
 
-Invitation expiry and realm drift detection run automatically once the owner
-creates the minimal `meridian-auth-automation` service account and its cron
-entries; see [account operations](deploy/auth/OPERATIONS.md). Automation never
-manages MFA, the `master` realm or claimed accounts, and every change is
-audited locally.
+Only the read-only realm check is scheduled. Automatic invitation expiry is
+disabled. See [account operations](deploy/auth/OPERATIONS.md).
 
 ### Local SSO acceptance
 

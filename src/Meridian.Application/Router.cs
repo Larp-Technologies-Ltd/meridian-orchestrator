@@ -7,15 +7,15 @@ public sealed record AskRequest(string? Question, string? Site, string? Language
 
 public sealed class Router(IUpstream upstream)
 {
-    public async Task<AskResult> Ask(AskRequest input, CancellationToken ct)
+    public async Task<AskResult> Ask(AskRequest input, CancellationToken ct, TimeSpan queueDelay = default)
     {
         var start = Stopwatch.GetTimestamp();
-        var result = await RouteAsync(input, ct);
+        var result = await RouteAsync(input, ct, queueDelay);
         RoutingMetrics.Record(result, Stopwatch.GetElapsedTime(start));
         return result;
     }
 
-    private async Task<AskResult> RouteAsync(AskRequest input, CancellationToken ct)
+    private async Task<AskResult> RouteAsync(AskRequest input, CancellationToken ct, TimeSpan queueDelay)
     {
         if (input is null || string.IsNullOrWhiteSpace(input.Question) ||
             input.Question.Trim().Length > 2000)
@@ -33,7 +33,9 @@ public sealed class Router(IUpstream upstream)
         try
         {
             using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
-            deadline.CancelAfter(TimeSpan.FromSeconds(150));
+            var remaining = TimeSpan.FromSeconds(150) - queueDelay;
+            if (remaining <= TimeSpan.Zero) return new(AskStatus.Timeout);
+            deadline.CancelAfter(remaining);
             var requestToken = deadline.Token;
             var question = input.Question.Trim();
             var agent = target;

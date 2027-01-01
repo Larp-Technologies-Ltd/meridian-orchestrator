@@ -10,24 +10,20 @@ attribute, `emailVerified=false`, and the required `UPDATE_PASSWORD` action.
 Keep the generated temporary password private and deliver it only to the
 verified recipient.
 
-## Automated invitation lifecycle
+## Read-only automation
 
-`invite_policy.py` disables provably unaccepted invitations once they outlive
-their window, so access expiry does not depend on manual remembering. It
-touches only accounts with the `meridianInviteProvisioned=v1` marker,
-`emailVerified=false` and a pending `UPDATE_PASSWORD` action; claimed accounts
-are never modified. Disabling is one-way from the script's perspective: it
-revokes sign-in, keeps the account for audit, and reactivation stays a manual,
-identity-verified administrator action (`invite.py --reissue` intentionally
-refuses disabled accounts).
+Remove any `meridian-invite-expire` service and timer or equivalent cron job.
+Revoke `manage-users`, `view-users` and `query-users` from the automation
+account. Existing invitations remain unchanged. Keep `invite_policy.py`
+for manual owner use only.
 
 One-time setup by the owner (never automated by the script itself):
 
 1. In the private Keycloak administration console, create the confidential
    client `meridian-auth-automation` in the `meridian` realm with
    *Service accounts enabled* and assign exactly these `realm-management`
-   roles to its service account: `view-realm`, `view-clients`, `view-users`,
-   `query-users`, `manage-users`. Do not assign `realm-admin` or any
+   roles to its service account: `view-realm`, `view-clients`.
+   Do not assign `realm-admin` or any
    master-realm role. `view-clients` is read-only; the drift check needs it
    to list clients.
    Since Keycloak 26.8.2 (CVE-2026-19688) the Admin REST API also requires the
@@ -47,17 +43,8 @@ One-time setup by the owner (never automated by the script itself):
    MERIDIAN_AUTH_CLIENT_SECRET=<client secret>
    ```
 
-3. Add cron entries on the auth host (example, adjust user and paths):
-
-   ```cron
-   17 3 * * * root . /etc/meridian-auth/automation.env && cd /home/meridian-auth && /usr/bin/python3 invite_policy.py --apply >> /var/log/meridian-invites.log 2>&1
-   45 4 * * * root . /etc/meridian-auth/automation.env && cd /home/meridian-auth && /usr/bin/python3 check_realm.py >> /var/log/meridian-realm-check.log 2>&1
-   ```
-
-On systems without cron (for example NixOS with cron disabled), use systemd
-timers instead: two oneshot services that read the same env file via
-`EnvironmentFile`, enabled with `systemctl enable --now
-meridian-invite-expire.timer meridian-realm-check.timer`.
+3. Schedule only `check_realm.py` using `meridian-realm-check.timer` and
+   a oneshot service with `EnvironmentFile=/etc/meridian-auth/automation.env`.
 
 Without the environment variables the scripts require an interactive terminal
 and fall back to the bootstrap or permanent-administrator login, the same
@@ -69,10 +56,7 @@ between GET and PUT can still require manual recovery. Check any `pending`
 entry without a corresponding `disabled` result against Keycloak before retrying.
 Both entries are appended to `audit.jsonl`
 next to the script (mode 0600) with UTC time, user id, username and reason;
-review it periodically. Residual risk: the `manage-users` role could in
-principle change other realm accounts' passwords, so rotate the automation
-secret on a fixed schedule (for example every 90 days), keep the client
-realm-scoped and alert on audit entries you did not cause.
+review it periodically. Keep the service account realm-scoped and read-only.
 
 ## Configuration drift check
 

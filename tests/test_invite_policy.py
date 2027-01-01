@@ -31,7 +31,7 @@ class ExpireTests(unittest.TestCase):
         self.audit = os.path.join(self.directory.name, "audit.jsonl")
 
     def run_policy(self, argv, users, responses=None):
-        with patch.object(kcadmin, "admin_token", return_value="token"), \
+        with patch.object(kcadmin, "interactive_token", return_value="token"), \
                 patch.object(kcadmin, "realm_users", return_value=users), \
                 patch.object(kcadmin, "request", side_effect=responses) as request:
             code = invite_policy.main(argv + ["--audit-file", self.audit])
@@ -83,7 +83,7 @@ class ExpireTests(unittest.TestCase):
 
     def test_revoke_refuses_non_invite_and_disables_invite(self):
         user = invited_user(1)
-        with patch.object(kcadmin, "admin_token", return_value="token"), \
+        with patch.object(kcadmin, "interactive_token", return_value="token"), \
                 patch.object(kcadmin, "request",
                              side_effect=[json.dumps([user]).encode(), json.dumps(user), b""]) as request:
             self.assertEqual(invite_policy.main(["--apply", "--revoke", "person@example.com",
@@ -93,7 +93,7 @@ class ExpireTests(unittest.TestCase):
             before = handle.read()
         self.assertIn('"action": "revoke"', before)
         claimed = invited_user(1, emailVerified=True)
-        with patch.object(kcadmin, "admin_token", return_value="token"), \
+        with patch.object(kcadmin, "interactive_token", return_value="token"), \
                 patch.object(kcadmin, "request", return_value=json.dumps([claimed]).encode()):
             with self.assertRaises(SystemExit):
                 invite_policy.main(["--revoke", "person@example.com", "--audit-file", self.audit])
@@ -102,7 +102,7 @@ class ExpireTests(unittest.TestCase):
 
     def test_ambiguous_revoke_target_refuses(self):
         users = [invited_user(1), invited_user(2, id="user-2")]
-        with patch.object(kcadmin, "admin_token", return_value="token"), \
+        with patch.object(kcadmin, "interactive_token", return_value="token"), \
                 patch.object(kcadmin, "request", return_value=json.dumps(users).encode()):
             with self.assertRaises(SystemExit):
                 invite_policy.main(["--revoke", "person@example.com", "--audit-file", self.audit])
