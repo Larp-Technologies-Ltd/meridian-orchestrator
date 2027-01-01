@@ -62,6 +62,14 @@ Each direct NVIDIA call retries HTTP 429 up to three times after 1, 2 and
 4 seconds plus 0–200 ms jitter. `Retry-After` takes precedence when longer.
 Once the 15-second delay budget or attempts run out, the client receives 429.
 Law handles its own retries; its 429 is passed through immediately.
+Law and this service share one NIM credential and quota. Their limits stay
+per-service (Law: 10/min and 2 concurrent per instance; here: 10/min per
+site and 3 concurrent overall); there is no cross-process limiter, and a
+shared store is deliberately not introduced. Provider-side HTTP 429 with
+bounded retries is the last-resort coordination. If quota pressure appears,
+watch NVIDIA usage and lower the per-service limits instead of adding
+infrastructure. Rotate both deployments together when changing NIM
+credentials so neither service keeps exhausting the shared budget.
 Run HTTP tests with `dotnet test Meridian.slnx -c Release` and adapter checks
 with `dotnet run --project tests/RetryChecks`. Both use synthetic responses.
 
@@ -108,6 +116,12 @@ and [metrics collection](deploy/METRICS.md). The initial realm adds `meridian-co
 to tech and hygiene access tokens. Existing realms need the same audience mapper
 on both clients; set Law `Bridge__ConsentAudience=meridian-consents` to enable it.
 This audience grants no chat access.
+
+Invitation expiry and realm drift detection run automatically once the owner
+creates the minimal `meridian-auth-automation` service account and its cron
+entries; see [account operations](deploy/auth/OPERATIONS.md). Automation never
+manages MFA, the `master` realm or claimed accounts, and every change is
+audited locally.
 
 ### Local SSO acceptance
 
