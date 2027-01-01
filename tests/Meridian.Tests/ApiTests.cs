@@ -52,7 +52,7 @@ public sealed class ApiTests
         client.DefaultRequestHeaders.Add("X-Agent-Key", Tech);
         using var response = await client.PostAsJsonAsync(Ask, new
         {
-            site = "tech", target = "tech", question = "Convert binary 101010 to decimal. Reply with digits only."
+            site = "tech", target = "auto", question = "Convert binary 101010 to decimal. Reply with digits only."
         });
         response.EnsureSuccessStatusCode();
         var answer = await response.Content.ReadFromJsonAsync<JsonElement>();
@@ -95,8 +95,18 @@ public sealed class ApiTests
             Assert.Equal(HttpMethod.Post, request.Method);
             Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
             var payload = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
-            Assert.Equal("What is a byte?", payload.GetProperty("messages")[1].GetProperty("content").GetString());
             var classification = ++Calls == 1;
+            var text = payload.GetProperty("messages")[1].GetProperty("content").GetString();
+            if (classification)
+            {
+                Assert.StartsWith("Text: \"What is a byte?\"\nDo not answer", text);
+                Assert.Equal(0, payload.GetProperty("temperature").GetDouble());
+            }
+            else
+            {
+                Assert.Equal("What is a byte?", text);
+                Assert.False(payload.TryGetProperty("temperature", out _));
+            }
             Assert.Equal(classification ? 512 : 1024, payload.GetProperty("max_tokens").GetInt32());
             return new(HttpStatusCode.OK)
             {

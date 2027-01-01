@@ -45,7 +45,8 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
         return body.RootElement.Clone();
     }
 
-    public async Task<string> Complete(string system, string question, int maxTokens, CancellationToken ct)
+    public async Task<string> Complete(string system, string question, int maxTokens, CancellationToken ct,
+        double? temperature = null)
     {
         var key = config["AI:Nvidia:ApiKey"];
         if (string.IsNullOrWhiteSpace(key))
@@ -54,14 +55,15 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
         if (string.IsNullOrWhiteSpace(model))
             model = DefaultModel;
 
-        var payload = new
+        var payload = new Dictionary<string, object>
         {
-            model,
-            messages = new[] { new { role = "system", content = system }, new { role = "user", content = question } },
-            max_tokens = maxTokens,
-            chat_template_kwargs = new { enable_thinking = false },
-            stream = false
+            ["model"] = model,
+            ["messages"] = new[] { new { role = "system", content = system }, new { role = "user", content = question } },
+            ["max_tokens"] = maxTokens,
+            ["chat_template_kwargs"] = new { enable_thinking = false },
+            ["stream"] = false
         };
+        if (temperature.HasValue) payload["temperature"] = temperature.Value;
         using var client = clients.CreateClient("upstream");
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
         deadline.CancelAfter(client.Timeout);
