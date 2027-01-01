@@ -76,6 +76,7 @@ app.MapPost("/api/orchestrator/ask", async (AskRequest input, HttpContext contex
         IResult response = result.Status switch
         {
             AskStatus.Success => Results.Ok(new { agent = result.Agent, result = result.Result }),
+            AskStatus.RateLimited => Results.StatusCode(429),
             AskStatus.InvalidQuestion => Results.BadRequest(new { error = "Question must contain 1 to 2000 characters." }),
             AskStatus.InvalidParameters => Results.BadRequest(new { error = "Invalid site, target, language, or country." }),
             AskStatus.Timeout => Results.Json(new { error = "Upstream request timed out." }, statusCode: 504),

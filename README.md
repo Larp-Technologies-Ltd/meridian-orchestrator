@@ -50,6 +50,11 @@ Response: `{agent,result}`, where `result` is text for tech/hygiene and a Law
 response object for law. 400 invalid input, 401 bad key, 403 site mismatch,
 429 capacity (10/min per site, 3 concurrent overall), 502 upstream failure,
 504 timeout. Never embed `X-Agent-Key` in browser code.
+Each direct NVIDIA call retries HTTP 429 up to three times after 1, 2 and
+4 seconds plus 0–200 ms jitter. `Retry-After` takes precedence when longer.
+Once the 15-second delay budget or attempts run out, the client receives 429.
+Law handles its own retries; its 429 is passed through immediately.
+Run offline checks with `dotnet run --project tests/RetryChecks`.
 
 `GET /health` checks the process. `/health/ready` and `/api/agents/status`
 use a Law readiness probe every 30 seconds, including the heartbeat if enabled.
@@ -69,3 +74,8 @@ required password changes. For invitations by email configure SMTP first.
 Create a permanent MFA-protected administrator and retire the bootstrap account.
 Publish only `/realms/waw/*` and `/resources/*` over HTTPS; keep the management
 port, admin API and master realm private.
+
+On the server, run `cd ~/waw-auth` then `python3 invite.py` in a private
+interactive terminal. This creates an account, without sending email. Verify
+the recipient independently, deliver the temporary password privately and
+disable unclaimed accounts. The first login requires a password change.

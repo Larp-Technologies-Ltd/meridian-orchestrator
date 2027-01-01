@@ -56,6 +56,10 @@ public sealed class Router(IUpstream upstream)
         {
             return new(AskStatus.Timeout);
         }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.TooManyRequests)
+        {
+            return new(AskStatus.RateLimited);
+        }
         catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException or
                                    InvalidOperationException or FormatException or NotSupportedException)
         {
@@ -66,7 +70,7 @@ public sealed class Router(IUpstream upstream)
     private static bool IsAgent(string? value) => value is "law" or "tech" or "hygiene";
 }
 
-public enum AskStatus { Success, InvalidQuestion, InvalidParameters, UpstreamFailure, Timeout }
+public enum AskStatus { Success, InvalidQuestion, InvalidParameters, UpstreamFailure, Timeout, RateLimited }
 public sealed record AskResult(AskStatus Status, string? Agent = null, object? Result = null);
 public interface IUpstream
 {

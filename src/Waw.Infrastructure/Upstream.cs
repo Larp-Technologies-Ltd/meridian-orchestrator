@@ -27,11 +27,11 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
             country,
             interfaceLanguage = language
         });
-        using var response = await clients.CreateClient("upstream").SendAsync(request, ct);
+        using var client = clients.CreateClient("upstream");
+        using var response = await client.SendAsync(request, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.GatewayTimeout)
             throw new OperationCanceledException();
-        if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException();
+        response.EnsureSuccessStatusCode();
         using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
         if (body.RootElement.ValueKind != JsonValueKind.Object ||
             !body.RootElement.TryGetProperty("sources", out var sources) || sources.ValueKind != JsonValueKind.Array ||
@@ -49,21 +49,19 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
         if (string.IsNullOrWhiteSpace(model))
             model = DefaultModel;
 
-        using var request = new HttpRequestMessage(HttpMethod.Post, NvidiaUrl);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
-        request.Content = JsonContent.Create(new
+        var payload = new
         {
             model,
             messages = new[] { new { role = "system", content = system }, new { role = "user", content = question } },
             max_tokens = maxTokens,
             chat_template_kwargs = new { enable_thinking = false },
             stream = false
-        });
-        using var response = await clients.CreateClient("upstream").SendAsync(request, ct);
+        };
+        using var client = clients.CreateClient("upstream");
+        using var response = await SendNvidia(client, key, payload, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.GatewayTimeout)
             throw new OperationCanceledException();
-        if (!response.IsSuccessStatusCode)
-            throw new HttpRequestException();
+        response.EnsureSuccessStatusCode();
         using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
         var root = body.RootElement;
         if (root.ValueKind != JsonValueKind.Object ||
@@ -78,4 +76,27 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
         return content.GetString()!;
     }
 
+    private static async Task<HttpResponseMessage> SendNvidia(HttpClient client, string key,
+        object payload, CancellationToken ct)
+    {
+        var remaining = TimeSpan.FromSeconds(15);
+        for (var retry = 0; ; retry++)
+        {
+            ct.ThrowIfCancellationRequested();
+            using var request = new HttpRequestMessage(HttpMethod.Post, NvidiaUrl);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+            request.Content = JsonContent.Create(payload);
+            var response = await client.SendAsync(request, ct);
+            if (response.StatusCode != System.Net.HttpStatusCode.TooManyRequests || retry == 3)
+                return response;
+            var hint = response.Headers.RetryAfter;
+            var minimum = hint?.Delta ?? (hint?.Date - DateTimeOffset.UtcNow) ?? TimeSpan.Zero;
+            var delay = TimeSpan.FromMilliseconds((1 << retry) * 1000 + Random.Shared.Next(201));
+            if (minimum > delay) delay = minimum;
+            if (delay > remaining) return response;
+            response.Dispose();
+            remaining -= delay;
+            await Task.Delay(delay, ct);
+        }
+    }
 }
