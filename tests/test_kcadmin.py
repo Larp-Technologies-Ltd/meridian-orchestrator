@@ -91,8 +91,8 @@ class AuditTests(unittest.TestCase):
 
 class HttpErrorTests(unittest.TestCase):
     def test_formats_http_and_unknown_failures(self):
-        error = urllib.error.HTTPError("http://x", 403, "Forbidden", {}, None)
-        self.assertIn("HTTP 403", kcadmin.http_error(error))
+        with urllib.error.HTTPError("http://x", 403, "Forbidden", {}, None) as error:
+            self.assertIn("HTTP 403", kcadmin.http_error(error))
         self.assertIn("unknown", kcadmin.http_error(OSError()))
 
 

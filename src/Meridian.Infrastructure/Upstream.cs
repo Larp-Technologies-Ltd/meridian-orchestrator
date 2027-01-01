@@ -33,7 +33,10 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
             interfaceLanguage = language
         });
         using var client = clients.CreateClient("upstream");
-        using var response = await client.SendAsync(request, ct);
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(client.Timeout);
+        ct = deadline.Token;
+        using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.GatewayTimeout)
             throw new OperationCanceledException();
         response.EnsureSuccessStatusCode();
@@ -60,6 +63,9 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
             stream = false
         };
         using var client = clients.CreateClient("upstream");
+        using var deadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        deadline.CancelAfter(client.Timeout);
+        ct = deadline.Token;
         using var response = await SendNvidia(client, key, payload, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.GatewayTimeout)
             throw new OperationCanceledException();
@@ -110,7 +116,7 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
             using var request = new HttpRequestMessage(HttpMethod.Post, NvidiaUrl);
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
             request.Content = JsonContent.Create(payload);
-            var response = await client.SendAsync(request, ct);
+            var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, ct);
             if (response.StatusCode != System.Net.HttpStatusCode.TooManyRequests || retry == 3)
                 return response;
             var hint = response.Headers.RetryAfter;

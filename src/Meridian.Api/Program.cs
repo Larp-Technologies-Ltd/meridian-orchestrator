@@ -3,6 +3,7 @@ using Meridian.Application;
 using Meridian.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.Configure<HostOptions>(options => options.ShutdownTimeout = TimeSpan.FromSeconds(155));
 var config = builder.Configuration;
 var credentials = new SiteCredentials(config);
 if (!Uri.TryCreate(config["Law:BaseUrl"], UriKind.Absolute, out var law) || !UpstreamValidation.IsHttpsOrigin(law))

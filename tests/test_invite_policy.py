@@ -49,15 +49,16 @@ class ExpireTests(unittest.TestCase):
         users = [invited_user(10, username="old@example.com"), invited_user(2),
                  invited_user(10, username="claimed@example.com", emailVerified=True),
                  invited_user(10, username="unmarked@example.com", attributes={})]
-        code, request = self.run_policy(["--apply"], users)
+        code, request = self.run_policy(["--apply"], users, [json.dumps(users[0]), b""])
         self.assertEqual(code, 0)
-        self.assertEqual(request.call_count, 1)
+        self.assertEqual(request.call_count, 2)
         path, data = request.call_args.args[0], request.call_args.args[1]
         self.assertTrue(path.endswith("/users/user-10"))
         self.assertEqual(data, {"enabled": False})
         self.assertEqual(request.call_args.kwargs["method"], "PUT")
         with open(self.audit, encoding="utf-8") as handle:
-            entry = json.loads(handle.read())
+            pending, entry = map(json.loads, handle)
+        self.assertEqual((pending["status"], entry["status"]), ("pending", "disabled"))
         self.assertEqual(entry["action"], "expire")
         self.assertEqual(entry["username"], "old@example.com")
         self.assertNotIn("token", json.dumps(entry))
@@ -65,17 +66,29 @@ class ExpireTests(unittest.TestCase):
 
     def test_boundary_age_is_stale(self):
         users = [invited_user(7)]
-        code, request = self.run_policy(["--apply"], users)
+        code, request = self.run_policy(["--apply"], users, [json.dumps(users[0]), b""])
+        self.assertEqual((code, request.call_count), (0, 2))
+
+    def test_claimed_after_scan_is_skipped(self):
+        code, request = self.run_policy(["--apply"], [invited_user(9)],
+                                        [json.dumps(invited_user(9, requiredActions=[]))])
         self.assertEqual((code, request.call_count), (0, 1))
+        self.assertFalse(os.path.exists(self.audit))
+
+    def test_revoke_is_dry_run_by_default(self):
+        code, request = self.run_policy(["--revoke", "person@example.com"], [],
+                                        [json.dumps([invited_user(1)])])
+        self.assertEqual((code, request.call_count), (0, 1))
+        self.assertFalse(os.path.exists(self.audit))
 
     def test_revoke_refuses_non_invite_and_disables_invite(self):
         user = invited_user(1)
         with patch.object(kcadmin, "admin_token", return_value="token"), \
                 patch.object(kcadmin, "request",
-                             side_effect=[json.dumps([user]).encode(), b""]) as request:
-            self.assertEqual(invite_policy.main(["--revoke", "person@example.com",
+                             side_effect=[json.dumps([user]).encode(), json.dumps(user), b""]) as request:
+            self.assertEqual(invite_policy.main(["--apply", "--revoke", "person@example.com",
                                                  "--audit-file", self.audit]), 0)
-        self.assertEqual(request.call_count, 2)
+        self.assertEqual(request.call_count, 3)
         with open(self.audit, encoding="utf-8") as handle:
             before = handle.read()
         self.assertIn('"action": "revoke"', before)

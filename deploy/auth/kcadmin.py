@@ -102,11 +102,12 @@ def unaccepted_invite(user):
 
 def write_audit(path, entry):
     """Append one JSONL line with 0600 permissions; never store secrets."""
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
-    try:
-        os.write(fd, (json.dumps(entry, sort_keys=True) + "\n").encode())
-    finally:
-        os.close(fd)
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "a", encoding="utf-8") as audit:
+        os.fchmod(fd, 0o600)
+        audit.write(json.dumps(entry, sort_keys=True) + "\n")
+        audit.flush()
+        os.fsync(fd)
 
 
 def fail(message):

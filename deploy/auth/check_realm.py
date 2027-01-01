@@ -14,6 +14,7 @@ import argparse
 import json
 import os
 import sys
+from urllib.parse import urlsplit
 
 try:
     from deploy.auth import kcadmin
@@ -39,12 +40,24 @@ def audiences_of(client):
         mapper["config"].get("included.custom.audience", "")
         for mapper in client.get("protocolMappers", [])
         if mapper.get("protocolMapper") == "oidc-audience-mapper"
+        and mapper.get("config", {}).get("access.token.claim") == "true"
         and mapper.get("protocol") == "openid-connect")
 
 
-def origins_safe(values):
-    return all(isinstance(value, str) and value.startswith("https://") and "*" not in value
-               for value in values)
+def origins_safe(values, *, redirect=False):
+    if not isinstance(values, list) or not values:
+        return False
+    for value in values:
+        if (not isinstance(value, str) or any(c.isspace() or c in "*\\#" for c in value)):
+            return False
+        try:
+            uri = urlsplit(value)
+            if (uri.scheme != "https" or not uri.hostname or uri.username is not None
+                    or uri.port == 0 or (not redirect and (uri.path or uri.query))):
+                return False
+        except ValueError:
+            return False
+    return True
 
 
 def check(realm_expected, clients_expected, live_realm, live_clients):
@@ -71,13 +84,19 @@ def check(realm_expected, clients_expected, live_realm, live_clients):
             if live.get(flag) != expected.get(flag):
                 drift.append(f"client {client_id} {flag}: expected {expected.get(flag)!r}, got {live.get(flag)!r}")
         pkce = (live.get("attributes") or {}).get("pkce.code.challenge.method")
-        if pkce != "S256":
+        if bool(live.get("serviceAccountsEnabled")) != bool(expected.get("serviceAccountsEnabled")):
+            drift.append(f"client {client_id} serviceAccountsEnabled mismatch")
+        if expected["publicClient"] and pkce != "S256":
             drift.append(f"client {client_id} pkce.code.challenge.method: expected 'S256', got {pkce!r}")
         expected_audiences = audiences_of(expected)
         live_audiences = audiences_of(live)
         if expected_audiences != live_audiences:
             drift.append(f"client {client_id} audiences: expected {expected_audiences}, got {live_audiences}")
-        if not origins_safe(live.get("redirectUris") or []):
+        if not expected["publicClient"]:
+            if live.get("redirectUris") or live.get("webOrigins"):
+                drift.append(f"client {client_id}: automation must have no browser URLs")
+            continue
+        if not origins_safe(live.get("redirectUris"), redirect=True):
             drift.append(f"client {client_id} redirectUris: only explicit https:// origins are allowed")
         if not origins_safe(live.get("webOrigins") or []):
             drift.append(f"client {client_id} webOrigins: only explicit https:// origins are allowed")

@@ -58,7 +58,12 @@ meridian-invite-expire.timer meridian-realm-check.timer`.
 Without the environment variables the scripts require an interactive terminal
 and fall back to the bootstrap or permanent-administrator login, the same
 path as `invite.py`. Run a dry run first (`invite_policy.py` without
-`--apply`) to review candidates. Every change is appended to `audit.jsonl`
+`--apply`) to review candidates. A single `--revoke EMAIL` also requires
+`--apply` to make changes. The script rechecks the account immediately before
+disabling it. Keycloak offers no conditional PUT: a concurrent acceptance
+between GET and PUT can still require manual recovery. Check any `pending`
+entry without a corresponding `disabled` result against Keycloak before retrying.
+Both entries are appended to `audit.jsonl`
 next to the script (mode 0600) with UTC time, user id, username and reason;
 review it periodically. Residual risk: the `manage-users` role could in
 principle change other realm accounts' passwords, so rotate the automation

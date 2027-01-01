@@ -14,7 +14,9 @@ async function run() {
   const realm = require('../deploy/auth/meridian-realm.json');
   assert.equal(realm.registrationAllowed, false);
   assert.equal(realm.sslRequired, 'all');
-  assert.equal(realm.clients.length, 3);
+  const sites = realm.clients.filter(client => client.publicClient);
+  assert.deepEqual(sites.map(c => c.clientId).sort(), ['meridian-hygiene', 'meridian-law', 'meridian-tech']);
+  assert.equal(realm.clients.find(c => c.clientId === 'meridian-auth-automation')?.standardFlowEnabled, false);
   realm.sslRequired = 'none'; // This copy runs on a private, ephemeral HTTP port.
   const password = nonce();
   realm.users = [{ username: 'synthetic', enabled: true, email: 'test@example.invalid',
@@ -24,7 +26,7 @@ async function run() {
   await new Promise(resolve => callbackServer.listen(0, '127.0.0.1', resolve));
   callbackServer.unref();
   const callbackOrigin = `http://127.0.0.1:${callbackServer.address().port}`;
-  for (const client of realm.clients) {
+  for (const client of sites) {
     assert.equal(client.attributes['pkce.code.challenge.method'], 'S256');
     assert.equal(client.directAccessGrantsEnabled, false);
     client.redirectUris = [`${callbackOrigin}/${client.clientId}/callback`];
@@ -60,7 +62,7 @@ async function run() {
       return route.abort();
     });
     let owner;
-    for (const client of realm.clients) {
+    for (const client of sites) {
       const client_id = client.clientId;
       const redirect_uri = client.redirectUris[0];
       const state = nonce(), code_verifier = nonce();

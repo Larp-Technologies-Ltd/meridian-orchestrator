@@ -9,7 +9,7 @@ Safety rules, identical to invite.py's reissue guard:
 
 - only accounts carrying the ``meridianInviteProvisioned=v1`` marker,
   ``emailVerified=false`` and a pending ``UPDATE_PASSWORD`` action are
-  touched; claimed accounts are never modified;
+  eligible; recheck immediately before PUT (Keycloak has no atomic conditional update);
 - disabling is one-way and reversible only by an administrator: it revokes
   sign-in but keeps the account for audit and reissuing;
 - every change is appended to ``audit.jsonl`` next to this script;
@@ -101,16 +101,26 @@ def main(argv=None):
             for user in targets:
                 age = (now - user["createdTimestamp"]) // 86_400_000
                 print(f"  {user.get('username')} (created {age} days ago)")
-            if not args.apply:
-                print("Dry run. Re-run with --apply to disable these accounts.")
-                return 0
+        if not args.apply:
+            print("Dry run. Re-run with --apply to disable these accounts.")
+            return 0
         for user in targets:
-            disable(token, user, args.base_url)
-            kcadmin.write_audit(args.audit_file, {
-                "utc": utc_now(), "action": "revoke" if args.revoke else "expire",
+            current = json.loads(kcadmin.request(
+                f"/admin/realms/{kcadmin.REALM}/users/{user['id']}", None, token,
+                method="GET", base=args.base_url))
+            if (not kcadmin.unaccepted_invite(current) or current["id"] != user["id"]
+                    or current.get("username") != user.get("username")
+                    or (not args.revoke and not is_stale(current, args.max_age_days, now_ms()))):
+                print("Skipped invitation: account state changed.")
+                continue
+            event = {
+                "action": "revoke" if args.revoke else "expire",
                 "user_id": user["id"], "username": user.get("username"),
                 "reason": "manual" if args.revoke else f"unaccepted over {args.max_age_days} days",
-            })
+            }
+            kcadmin.write_audit(args.audit_file, dict(event, utc=utc_now(), status="pending"))
+            disable(token, current, args.base_url)
+            kcadmin.write_audit(args.audit_file, dict(event, utc=utc_now(), status="disabled"))
             print(f"Disabled {user.get('username')}.")
         return 0
     except ValueError as error:

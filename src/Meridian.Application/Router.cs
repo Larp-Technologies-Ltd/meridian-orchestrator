@@ -89,7 +89,7 @@ public sealed class Router(IUpstream upstream)
         {
             return new(AskStatus.RateLimited);
         }
-        catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidDataException or
+        catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException or InvalidDataException or
                                    InvalidOperationException or FormatException or NotSupportedException)
         {
             return new(AskStatus.UpstreamFailure);

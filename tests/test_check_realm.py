@@ -14,6 +14,8 @@ def live_realm(template, **changes):
 def live_clients(template, redirect=None, origins=None):
     clients = json.loads(json.dumps(template["clients"]))
     for client in clients:
+        if not client["publicClient"]:
+            continue
         client["redirectUris"] = redirect or ["https://app.example.com/callback"]
         client["webOrigins"] = origins or ["https://app.example.com"]
     return clients
@@ -29,6 +31,15 @@ class CheckRealmTests(unittest.TestCase):
                 patch.object(kcadmin, "request",
                              side_effect=[json.dumps(realm).encode(), json.dumps(clients).encode()]):
             return check_realm.main([])
+
+    def test_missing_browser_settings_and_disabled_automation_are_drift(self):
+        for key in ("webOrigins", "redirectUris", "serviceAccountsEnabled"):
+            clients = live_clients(self.template)
+            if key == "serviceAccountsEnabled":
+                next(c for c in clients if not c["publicClient"])[key] = False
+            else:
+                next(c for c in clients if c["publicClient"])[key] = []
+            self.assertEqual(self.run_check(live_realm(self.template), clients), 1)
 
     def test_matching_realm_has_no_drift(self):
         self.assertEqual(self.run_check(
