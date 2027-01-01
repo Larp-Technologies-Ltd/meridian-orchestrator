@@ -79,7 +79,9 @@ registration.apply(token, base)
       if (owner) query.set('prompt', 'none');
       await page.goto(`${base}/auth?${query}`);
       if (!owner) {
+        assert.match(await page.locator('#kc-page-title').innerText(), /One account for Law, Tech and Hygiene/);
         await page.locator('#kc-registration a').click({timeout: 5000});
+        assert.match(await page.locator('#kc-page-title').innerText(), /Already use one of these sites/);
         await page.locator('#username').fill('synthetic');
         await page.locator('#password').fill(password);
         await page.locator('#password-confirm').fill(password);
