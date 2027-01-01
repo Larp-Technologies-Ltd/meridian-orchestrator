@@ -1,0 +1,23 @@
+name: waw-orchestrator
+services:
+  api:
+    build: .
+    image: waw-orchestrator:${WAW_TAG:-local}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      Law__BaseUrl: https://law-api.samedy.xyz
+      Logging__LogLevel__Default: Warning
+    ports:
+      - "127.0.0.1:18082:8080"
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
