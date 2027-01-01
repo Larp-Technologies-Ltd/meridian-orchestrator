@@ -12,16 +12,14 @@ const nonce = () => randomBytes(32).toString('base64url');
 
 async function run() {
   const realm = require('../deploy/auth/meridian-realm.json');
-  assert.equal(realm.registrationAllowed, false);
+  assert.equal(realm.registrationAllowed, true);
   assert.equal(realm.sslRequired, 'all');
   const sites = realm.clients.filter(client => client.publicClient);
   assert.deepEqual(sites.map(c => c.clientId).sort(), ['meridian-hygiene', 'meridian-law', 'meridian-tech']);
   assert.equal(realm.clients.find(c => c.clientId === 'meridian-auth-automation')?.standardFlowEnabled, false);
   realm.sslRequired = 'none'; // This copy runs on a private, ephemeral HTTP port.
   const password = nonce();
-  realm.users = [{ username: 'synthetic', enabled: true, email: 'test@example.invalid',
-    emailVerified: true, firstName: 'Test', lastName: 'User',
-    credentials: [{ type: 'password', value: password, temporary: false }] }];
+  const adminPassword = nonce();
   const callbackServer = http.createServer((_, response) => response.end('callback'));
   await new Promise(resolve => callbackServer.listen(0, '127.0.0.1', resolve));
   callbackServer.unref();
@@ -38,6 +36,7 @@ async function run() {
     const file = path.join(tmp, 'meridian-realm.json');
     fs.writeFileSync(file, JSON.stringify(realm), { mode: 0o644 });
     id = docker('create', '-p', '127.0.0.1::8080', '-v', `${file}:/opt/keycloak/data/import/meridian-realm.json:ro`,
+      '-e', 'KC_BOOTSTRAP_ADMIN_USERNAME=bootstrap', '-e', `KC_BOOTSTRAP_ADMIN_PASSWORD=${adminPassword}`,
       'quay.io/keycloak/keycloak:26.8.4',
       'start-dev', '--import-realm');
     docker('start', id);
@@ -54,6 +53,14 @@ async function run() {
         throw new Error('Disposable Keycloak failed to start');
       await new Promise(resolve => setTimeout(resolve, 500));
     }
+    execFileSync('python3', ['-B', '-c', `
+import sys, json, registration, kcadmin
+base = sys.argv[1]
+token = json.loads(kcadmin.request('/realms/master/protocol/openid-connect/token',
+    dict(client_id='admin-cli', grant_type='password', username='bootstrap',
+         password=sys.stdin.read()), base=base))['access_token']
+registration.apply(token, base)
+`, host], { cwd: path.join(__dirname, '../deploy/auth'), input: adminPassword });
     browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium' });
     const page = await browser.newPage();
     await page.route('**/*', route => {
@@ -72,9 +79,11 @@ async function run() {
       if (owner) query.set('prompt', 'none');
       await page.goto(`${base}/auth?${query}`);
       if (!owner) {
+        await page.locator('#kc-registration a').click({timeout: 5000});
         await page.locator('#username').fill('synthetic');
         await page.locator('#password').fill(password);
-        await page.locator('#kc-login').click();
+        await page.locator('#password-confirm').fill(password);
+        await page.locator('#kc-register-form [type=submit]').click({timeout: 5000});
       }
       await page.waitForURL(url => url.origin + url.pathname === redirect_uri, { timeout: 10000 })
         .catch(async () => { throw new Error(`${client_id}: ${new URL(page.url()).pathname}: ${await page.title()}`); });

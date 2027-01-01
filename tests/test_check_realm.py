@@ -46,9 +46,9 @@ class CheckRealmTests(unittest.TestCase):
             live_realm(self.template),
             live_clients(self.template)), 0)
 
-    def test_open_registration_is_drift(self):
+    def test_closed_registration_is_drift(self):
         self.assertEqual(self.run_check(
-            live_realm(self.template, registrationAllowed=True),
+            live_realm(self.template, registrationAllowed=False),
             live_clients(self.template)), 1)
 
     def test_missing_pkce_or_client_is_drift(self):

@@ -1,5 +1,9 @@
 # Keycloak account operations
 
+Run `python3 registration.py` on the host after import with owner credentials.
+Self-registration uses username and password. Email and names are admin-only.
+The invitation tools below are optional. Public usernames do not prove identity.
+
 Run `invite.py` only from an interactive terminal on the Docker host. The
 normal flow creates a new account with the `meridianInviteProvisioned=v1`
 attribute, `emailVerified=false`, and the required `UPDATE_PASSWORD` action.
@@ -73,8 +77,8 @@ realm-scoped and alert on audit entries you did not cause.
 ## Configuration drift check
 
 `check_realm.py` is read-only and compares the live realm with the committed
-`meridian-realm.json`: registration and self-service password reset stay
-closed, brute-force protection stays on, every client keeps PKCE S256, its
+`meridian-realm.json`: registration stays open, email reset stays off,
+brute-force protection stays on, every browser client keeps PKCE S256, its
 audience mappers and the flow flags, and redirect/web origins stay explicit
 `https://` without wildcards. Exit code 0 means no drift; 1 means drift or an
 unreadable realm, which cron can turn into an alert. A newly added legitimate

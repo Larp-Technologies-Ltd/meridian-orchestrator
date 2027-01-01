@@ -93,14 +93,15 @@ Run `deploy/auth` as a separate stack with private, randomly generated
 PostgreSQL volume. The initial realm is imported only when absent. Configure
 the exact HTTPS callbacks and web origins of `meridian-law`, `meridian-tech` and
 `meridian-hygiene` before sign-in. No wildcard redirects. Each client uses code
-flow with PKCE S256 and has its own API audience. Registration is disabled.
-Provision users through the private admin API with temporary passwords and
-required password changes. For invitations by email configure SMTP first.
+flow with PKCE S256 and has its own API audience. Run `python3 registration.py`
+in the auth stack after realm import to configure the user profile. Users can
+register at https://auth.samedy.xyz/realms/meridian/account/ with a username
+and a password (minimum 14 characters). No email recovery is available.
 Create a permanent MFA-protected administrator and retire the bootstrap account.
 Publish only `/realms/meridian/*` and `/resources/*` over HTTPS; keep the management
 port, admin API and master realm private.
 
-On the server, run `cd ~/meridian-auth` then `python3 invite.py` in a private
+For optional legacy invitations, run `cd ~/meridian-auth` then `python3 invite.py` in a private
 interactive terminal. This creates an account, without sending email. Verify
 the recipient independently, deliver the temporary password privately and
 disable unclaimed accounts. The first login requires a password change.
@@ -134,7 +135,7 @@ CHROMIUM=/usr/bin/chromium node tests/sso.cjs
 
 This imports a temporary copy of the realm into a disposable Keycloak 26.8.4
 container with HTTP on loopback, synthetic credentials and local callbacks.
-It signs in once and uses `prompt=none` for the other two clients. The test
+It registers once and uses `prompt=none` for the other two clients. The test
 checks the authorization code exchange with PKCE, account continuity and
 access token audiences. It does not configure real web origins, test the
 production proxy or change an existing realm.

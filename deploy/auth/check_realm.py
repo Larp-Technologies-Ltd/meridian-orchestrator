@@ -1,7 +1,7 @@
 """Read-only configuration drift check for the Meridian realm.
 
 Compares the live Keycloak realm with the committed ``meridian-realm.json``
-on the security-relevant settings: registration stays closed, self-service
+on the security-relevant settings: username registration stays open, self-service
 password reset stays closed, brute-force protection stays on, and every
 client keeps PKCE S256 with its audience mappers. Redirect URIs and web
 origins cannot be equal to the template (the server copy carries real
@@ -27,6 +27,7 @@ TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "meridian-re
 # Settings that must match the committed template exactly.
 FLAT_KEYS = (
     "realm", "enabled", "registrationAllowed", "resetPasswordAllowed",
+    "registrationEmailAsUsername", "verifyEmail",
     "loginWithEmailAllowed", "duplicateEmailsAllowed", "bruteForceProtected",
     "sslRequired", "accessTokenLifespan", "passwordPolicy",
     "internationalizationEnabled", "defaultLocale", "supportedLocales",

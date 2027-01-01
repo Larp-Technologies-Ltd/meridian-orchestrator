@@ -75,7 +75,7 @@ def admin_token(base=None):
 
 
 def realm_users(token, base=None):
-    """All realm users, paginated. The realm is invite-only and stays small."""
+    """All realm users, paginated."""
     users = []
     first = 0
     while True:
