@@ -53,8 +53,14 @@ def check(realm_expected, clients_expected, live_realm, live_clients):
     live_by_id = {client.get("clientId"): client for client in live_clients
                   if isinstance(client, dict)}
     for key in FLAT_KEYS:
-        if key in realm_expected and live_realm.get(key) != realm_expected[key]:
-            drift.append(f"realm {key}: expected {realm_expected[key]!r}, got {live_realm.get(key)!r}")
+        if key not in realm_expected:
+            continue
+        expected, actual = realm_expected[key], live_realm.get(key)
+        if key == "supportedLocales" and isinstance(expected, list) and isinstance(actual, list):
+            # Locale order carries no meaning; compare as sets.
+            expected, actual = sorted(expected), sorted(actual)
+        if expected != actual:
+            drift.append(f"realm {key}: expected {expected!r}, got {actual!r}")
     for expected in clients_expected:
         client_id = expected["clientId"]
         live = live_by_id.get(client_id)

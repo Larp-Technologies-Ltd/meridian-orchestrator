@@ -22,8 +22,16 @@ One-time setup by the owner (never automated by the script itself):
 1. In the private Keycloak administration console, create the confidential
    client `meridian-auth-automation` in the `meridian` realm with
    *Service accounts enabled* and assign exactly these `realm-management`
-   roles to its service account: `view-realm`, `view-users`, `query-users`,
-   `manage-users`. Do not assign `realm-admin` or any master-realm role.
+   roles to its service account: `view-realm`, `view-clients`, `view-users`,
+   `query-users`, `manage-users`. Do not assign `realm-admin` or any
+   master-realm role. `view-clients` is read-only; the drift check needs it
+   to list clients.
+   Since Keycloak 26.8.2 (CVE-2026-19688) the Admin REST API also requires the
+   built-in `kc-admin-api` client scope on the client: without it every service
+   token is rejected with `401` even when the roles are correct. Assign it as a
+   default scope (console: the client's *Client scopes* tab → *Add client
+   scope* → `kc-admin-api` → *Default*; or
+   `PUT /admin/realms/{realm}/clients/{client-uuid}/default-client-scopes/{scope-uuid}`).
    The client is part of `meridian-realm.json`, so hosts that imported the
    realm already have it and the drift check covers it; a fresh import still
    needs the secret generated once (console or `client-secret` endpoint).

@@ -77,6 +77,16 @@ class CheckRealmTests(unittest.TestCase):
         self.assertFalse(client["directAccessGrantsEnabled"])
         self.assertFalse(client["implicitFlowEnabled"])
 
+    def test_reordered_supported_locales_is_not_drift(self):
+        locales = self.template["supportedLocales"]
+        realm = live_realm(self.template, supportedLocales=list(reversed(locales)))
+        self.assertEqual(self.run_check(realm, live_clients(self.template)), 0)
+
+    def test_missing_supported_locale_is_drift(self):
+        locales = self.template["supportedLocales"]
+        realm = live_realm(self.template, supportedLocales=locales[:-1])
+        self.assertEqual(self.run_check(realm, live_clients(self.template)), 1)
+
     def test_unexpected_meridian_client_is_drift(self):
         clients = live_clients(self.template) + [{
             "clientId": "meridian-mystery", "enabled": True, "publicClient": True,
