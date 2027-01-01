@@ -14,16 +14,22 @@ public sealed class ApiTests
     private const string Ask = "/api/orchestrator/ask";
     private static readonly string Tech = new('t', 40);
 
-    private static WebApplicationFactory<Program> Factory(HttpMessageHandler handler, string? bridge = null) =>
-        new WebApplicationFactory<Program>().WithWebHostBuilder(b => b
-            .UseContentRoot(Path.GetFullPath("../../../../../src/Meridian.Api", AppContext.BaseDirectory))
-            .UseSetting("Sites:tech", Tech).UseSetting("Sites:law", new string('l', 40))
-            .UseSetting("Sites:hygiene", new string('h', 40))
-            .UseSetting("Law:BaseUrl", "https://example.invalid")
-            .UseSetting("Law:AccessKey", new string('a', 40))
-            .UseSetting("Law:BridgeKey", bridge ?? new string('b', 40))
-            .UseSetting("AI:Nvidia:ApiKey", new string('n', 40))
-            .ConfigureServices(s => s.AddHttpClient("upstream").ConfigurePrimaryHttpMessageHandler(() => handler)));
+    private static WebApplicationFactory<Program> Factory(HttpMessageHandler handler, string? bridge = null,
+        IReadOnlyDictionary<string, string?>? settings = null) =>
+        new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
+        {
+            b.UseContentRoot(Path.GetFullPath("../../../../../src/Meridian.Api", AppContext.BaseDirectory))
+                .UseSetting("Sites:tech", Tech).UseSetting("Sites:law", new string('l', 40))
+                .UseSetting("Sites:hygiene", new string('h', 40))
+                .UseSetting("Law:BaseUrl", "https://example.invalid")
+                .UseSetting("Law:AccessKey", new string('a', 40))
+                .UseSetting("Law:BridgeKey", bridge ?? new string('b', 40))
+                .UseSetting("AI:Nvidia:ApiKey", new string('n', 40));
+            if (settings is not null)
+                foreach (var (key, value) in settings)
+                    b.UseSetting(key, value ?? string.Empty);
+            b.ConfigureServices(s => s.AddHttpClient("upstream").ConfigurePrimaryHttpMessageHandler(() => handler));
+        });
 
     [Theory]
     [InlineData(400, 400)]
@@ -117,21 +123,136 @@ public sealed class ApiTests
         Assert.False(status.LawReady);
     }
 
+    [Theory]
+    [InlineData(400, "en", "rejected")]
+    [InlineData(400, "ru", "отклонил")]
+    [InlineData(400, "uk", "відхилив")]
+    [InlineData(503, "en", "unavailable")]
+    [InlineData(503, "ru", "недоступен")]
+    [InlineData(503, "uk", "недоступний")]
+    [InlineData(504, "en", "timed out")]
+    [InlineData(504, "ru", "истекло")]
+    [InlineData(500, "en", "invalid response")]
+    [InlineData(500, "ru", "некорректный")]
+    public async Task LawErrorBodiesAreLocalized(int upstream, string language, string fragment)
+    {
+        using var factory = Factory(new FakeLaw(upstream));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Agent-Key", Tech);
+        client.DefaultRequestHeaders.Add("Accept-Language", language);
+        var response = await client.PostAsJsonAsync(Ask, new { site = "tech", target = "law", question = "q" });
+        Assert.Contains(fragment, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public async Task MalformedLawAnswerIsBadGatewayWithNoStore()
+    {
+        using var factory = Factory(new FakeLaw(200, """{"choices":[]}"""));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Agent-Key", Tech);
+        var response = await client.PostAsJsonAsync(Ask, new { site = "tech", target = "law", question = "q" });
+        Assert.Equal(HttpStatusCode.BadGateway, response.StatusCode);
+        Assert.True(response.Headers.CacheControl?.NoStore);
+        Assert.False(string.IsNullOrWhiteSpace(
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString()));
+    }
+
+    [Fact]
+    public async Task RateLimitWindowIsPerSite()
+    {
+        using var factory = Factory(new FakeLaw(500));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Agent-Key", Tech);
+        for (var i = 0; i < 10; i++)
+            Assert.Equal(HttpStatusCode.BadGateway,
+                (await client.PostAsJsonAsync(Ask, new { site = "tech", target = "tech", question = "q" })).StatusCode);
+        Assert.Equal(HttpStatusCode.TooManyRequests,
+            (await client.PostAsJsonAsync(Ask, new { site = "tech", target = "tech", question = "q" })).StatusCode);
+        client.DefaultRequestHeaders.Remove("X-Agent-Key");
+        client.DefaultRequestHeaders.Add("X-Agent-Key", new string('h', 40));
+        Assert.Equal(HttpStatusCode.BadGateway,
+            (await client.PostAsJsonAsync(Ask, new { site = "hygiene", target = "tech", question = "q" })).StatusCode);
+    }
+
+    [Fact]
+    public async Task QuestionLengthIsEnforcedAtTwoThousandCharacters()
+    {
+        using var factory = Factory(new FakeLaw(500));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Agent-Key", Tech);
+        var rejected = await client.PostAsJsonAsync(Ask,
+            new { site = "tech", target = "tech", question = new string('q', 2001) });
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        var accepted = await client.PostAsJsonAsync(Ask,
+            new { site = "tech", target = "tech", question = new string('q', 2000) });
+        Assert.Equal(HttpStatusCode.BadGateway, accepted.StatusCode);
+    }
+
+    [Theory]
+    [InlineData("ru;q=abc")]
+    [InlineData("ru;q=2")]
+    [InlineData("ru;q=-1")]
+    [InlineData("zz;q=0.9, ru;q=abc")]
+    public async Task MalformedQualityFallsBackToEnglish(string header)
+    {
+        using var factory = Factory(new FakeLaw(500));
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Agent-Key", Tech);
+        // The HTTP stack rejects malformed q values at Add time, so inject the raw header.
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Accept-Language", header);
+        var response = await client.PostAsJsonAsync(Ask, new { site = "tech", question = " " });
+        Assert.StartsWith("Question must contain",
+            (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("error").GetString());
+    }
+
+    [Theory]
+    [InlineData("Law:BaseUrl", "http://example.invalid")]
+    [InlineData("Law:BaseUrl", "https://example.invalid/law/")]
+    [InlineData("Law:BaseUrl", "https://user@example.invalid")]
+    [InlineData("Sites:tech", "")]
+    [InlineData("Sites:law", "short")]
+    [InlineData("Sites:hygiene", "k")]
+    [InlineData("Law:AccessKey", "")]
+    [InlineData("AI:Nvidia:ApiKey", "contains space and is long enough!!!************")]
+    public void UnsafeStartupConfigurationIsRejected(string key, string value)
+    {
+        using var factory = Factory(new FakeLaw(500),
+            settings: new Dictionary<string, string?> { [key] = value });
+        Assert.Throws<InvalidOperationException>(() => factory.CreateClient());
+    }
+
+    [Fact]
+    public async Task HealthAndStatusEndpointsRespondWithoutSiteKey()
+    {
+        using var factory = Factory(new FakeLaw(500));
+        using var client = factory.CreateClient();
+        Assert.Equal(HttpStatusCode.OK, (await client.GetAsync("/health")).StatusCode);
+        var status = await client.GetFromJsonAsync<JsonElement>("/api/agents/status");
+        Assert.Equal("Meridian", status.GetProperty("name").GetString());
+        Assert.Equal("orchestrator", status.GetProperty("routerName").GetString());
+        Assert.Equal(HttpStatusCode.NotFound, (await client.GetAsync("/api/unknown")).StatusCode);
+    }
+
     private sealed class Clock : TimeProvider
     {
         public DateTimeOffset Now { get; set; } = DateTimeOffset.UnixEpoch;
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private sealed class FakeLaw(int status) : HttpMessageHandler
+    private sealed class FakeLaw(int status, string? body = null) : HttpMessageHandler
     {
-        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) =>
-            Task.FromResult(new HttpResponseMessage(request.RequestUri!.AbsolutePath switch
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            var response = new HttpResponseMessage(request.RequestUri!.AbsolutePath switch
             {
                 "/health/ready" => HttpStatusCode.OK,
                 "/api/bridge/heartbeat" => HttpStatusCode.NoContent,
                 "/api/ai/ask" => (HttpStatusCode)status,
                 _ => throw new InvalidOperationException("Unexpected destination")
-            }));
+            });
+            if (status == 200 && body is not null)
+                response.Content = new StringContent(body);
+            return Task.FromResult(response);
+        }
     }
 }
