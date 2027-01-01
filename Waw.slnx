@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Waw.Api/Waw.Api.csproj" />
+    <Project Path="src/Waw.Application/Waw.Application.csproj" />
+    <Project Path="src/Waw.Infrastructure/Waw.Infrastructure.csproj" />
+  </Folder>
+</Solution>

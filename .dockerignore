@@ -1,3 +1,7 @@
 *
-!Waw.csproj
-!*.cs
+!src/
+!src/**/
+!src/**/*.cs
+!src/**/*.csproj
+src/**/bin/
+src/**/obj/

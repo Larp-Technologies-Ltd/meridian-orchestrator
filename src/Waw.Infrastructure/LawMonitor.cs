@@ -1,4 +1,9 @@
-sealed class Availability
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+
+namespace Waw.Infrastructure;
+
+public sealed class Availability
 {
     private long lastSuccess;
     public volatile bool Checked;
@@ -10,7 +15,7 @@ sealed class Availability
     }
 }
 
-sealed class LawMonitor(IHttpClientFactory clients, IConfiguration config, Availability status) : BackgroundService
+public sealed class LawMonitor(IHttpClientFactory clients, IConfiguration config, Availability status) : BackgroundService
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {

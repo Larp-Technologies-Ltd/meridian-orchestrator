@@ -1,0 +1,50 @@
+name: waw-auth
+services:
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: keycloak
+      POSTGRES_USER: keycloak
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?}
+    volumes:
+      - data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U keycloak"]
+      interval: 5s
+      retries: 12
+    networks: [storage]
+    mem_limit: 512m
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.8.4
+    command: ["start", "--import-realm"]
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://db:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${DB_PASSWORD:?}
+      KC_BOOTSTRAP_ADMIN_USERNAME: bootstrap
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${ADMIN_PASSWORD:?}
+      KC_HOSTNAME: https://auth.samedy.xyz
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_CACHE: local
+      JAVA_OPTS_KC_HEAP: "-Xms128m -Xmx600m"
+    ports:
+      - "127.0.0.1:18083:8080"
+      - "127.0.0.1:19083:9000"
+    networks: [default, storage]
+    volumes:
+      - ./waw-realm.json:/opt/keycloak/data/import/waw-realm.json:ro
+    mem_limit: 1280m
+    security_opt: ["no-new-privileges:true"]
+networks:
+  storage:
+    internal: true
+volumes:
+  data:

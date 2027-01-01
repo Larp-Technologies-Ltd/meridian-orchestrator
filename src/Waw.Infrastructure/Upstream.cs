@@ -1,0 +1,81 @@
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.Extensions.Configuration;
+using Waw.Application;
+
+namespace Waw.Infrastructure;
+
+public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) : IUpstream
+{
+    private const string NvidiaUrl = "https://integrate.api.nvidia.com/v1/chat/completions";
+    private const string DefaultModel = "qwen/qwen4-35b-a3b";
+
+    public async Task<JsonElement> AskLaw(string question, string? country, string language, CancellationToken ct)
+    {
+        var baseUrl = config["Law:BaseUrl"];
+        var key = config["Law:AccessKey"];
+        if (!Uri.TryCreate(baseUrl, UriKind.Absolute, out var baseUri) ||
+            (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps) ||
+            string.IsNullOrWhiteSpace(key))
+            throw new InvalidOperationException();
+        using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(baseUri, "/api/ai/ask"));
+        request.Headers.TryAddWithoutValidation("X-API-Key", key);
+        request.Content = JsonContent.Create(new
+        {
+            messages = new[] { new { role = "user", content = question } },
+            country,
+            interfaceLanguage = language
+        });
+        using var response = await clients.CreateClient("upstream").SendAsync(request, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.GatewayTimeout)
+            throw new OperationCanceledException();
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException();
+        using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        if (body.RootElement.ValueKind != JsonValueKind.Object ||
+            !body.RootElement.TryGetProperty("sources", out var sources) || sources.ValueKind != JsonValueKind.Array ||
+            !body.RootElement.TryGetProperty("claims", out var claims) || claims.ValueKind != JsonValueKind.Array)
+            throw new InvalidDataException();
+        return body.RootElement.Clone();
+    }
+
+    public async Task<string> Complete(string system, string question, int maxTokens, CancellationToken ct)
+    {
+        var key = config["AI:Nvidia:ApiKey"];
+        if (string.IsNullOrWhiteSpace(key))
+            throw new InvalidOperationException();
+        var model = config["AI:DefaultModel"];
+        if (string.IsNullOrWhiteSpace(model))
+            model = DefaultModel;
+
+        using var request = new HttpRequestMessage(HttpMethod.Post, NvidiaUrl);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", key);
+        request.Content = JsonContent.Create(new
+        {
+            model,
+            messages = new[] { new { role = "system", content = system }, new { role = "user", content = question } },
+            max_tokens = maxTokens,
+            chat_template_kwargs = new { enable_thinking = false },
+            stream = false
+        });
+        using var response = await clients.CreateClient("upstream").SendAsync(request, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.GatewayTimeout)
+            throw new OperationCanceledException();
+        if (!response.IsSuccessStatusCode)
+            throw new HttpRequestException();
+        using var body = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(ct), cancellationToken: ct);
+        var root = body.RootElement;
+        if (root.ValueKind != JsonValueKind.Object ||
+            !root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array ||
+            choices.GetArrayLength() == 0 || choices[0].ValueKind != JsonValueKind.Object ||
+            (choices[0].TryGetProperty("finish_reason", out var finish) &&
+             finish.ValueKind == JsonValueKind.String && finish.GetString() == "length") ||
+            !choices[0].TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
+            !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String ||
+            string.IsNullOrWhiteSpace(content.GetString()) || content.GetString()!.Length > 32768)
+            throw new InvalidDataException();
+        return content.GetString()!;
+    }
+
+}

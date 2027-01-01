@@ -6,6 +6,14 @@ NIM prompts. Legal answers come from Law API, preserving its sources and claims.
 Only send questions authorized for external processing. This API performs no
 writes or autonomous actions. Keep all keys on trusted servers.
 
+## Structure
+
+- `src/Waw.Api`: ASP.NET Core endpoints, authentication and composition.
+- `src/Waw.Application`: routing rules and contracts.
+- `src/Waw.Infrastructure`: Law and NVIDIA adapters.
+- `tests/smoke.py`: deployed HTTP checks.
+- `deploy/auth/`: separate Keycloak stack and initial realm.
+
 ## Run
 
 Provide a mode-0600 `.env` in the stack directory with `Sites__law`, `Sites__tech`,
@@ -18,9 +26,9 @@ override it for a different HTTPS origin.
 
 ```sh
 docker compose up -d --build
-python3 smoke.py
+python3 tests/smoke.py
 # Optional: paid requests with synthetic questions
-python3 smoke.py --live
+python3 tests/smoke.py --live
 ```
 
 Bind the HTTPS reverse proxy to `127.0.0.1:18082`. Keep the container port private.
@@ -47,3 +55,17 @@ response object for law. 400 invalid input, 401 bad key, 403 site mismatch,
 use a Law readiness probe every 30 seconds, including the heartbeat if enabled.
 The count covers the external Law service only. Local prompts have no independent
 heartbeat. Readiness does not consume NIM credits or guarantee provider availability.
+
+## Single sign-on
+
+Run `deploy/auth` as a separate stack with private, randomly generated
+`DB_PASSWORD` and `ADMIN_PASSWORD` in its own `.env` (0600). Back up the
+PostgreSQL volume. The initial realm is imported only when absent. Configure
+the exact HTTPS callbacks and web origins of `waw-law`, `waw-tech` and
+`waw-hygiene` before sign-in. No wildcard redirects. Each client uses code
+flow with PKCE S256 and has its own API audience. Registration is disabled.
+Provision users through the private admin API with temporary passwords and
+required password changes. For invitations by email configure SMTP first.
+Create a permanent MFA-protected administrator and retire the bootstrap account.
+Publish only `/realms/waw/*` and `/resources/*` over HTTPS; keep the management
+port, admin API and master realm private.

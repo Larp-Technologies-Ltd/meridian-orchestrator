@@ -1,6 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
+using Waw.Application;
+using Waw.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
@@ -23,6 +25,7 @@ builder.WebHost.ConfigureKestrel(o => o.Limits.MaxRequestBodySize = 16384);
 builder.Services.AddHttpClient("upstream", client => client.Timeout = TimeSpan.FromSeconds(90))
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
         { AllowAutoRedirect = false, UseCookies = false, PooledConnectionLifetime = TimeSpan.FromMinutes(5) });
+builder.Services.AddSingleton<IUpstream, Upstream>();
 builder.Services.AddSingleton<Router>();
 builder.Services.AddHostedService<LawMonitor>();
 builder.Services.AddSingleton<Availability>();
@@ -67,7 +70,19 @@ app.MapPost("/api/orchestrator/ask", async (AskRequest input, HttpContext contex
 {
     if (input.Site != (string)context.Items["site"]!) return Results.StatusCode(403);
     if (!await slots.WaitAsync(0, ct)) return Results.StatusCode(429);
-    try { return await router.Ask(input, ct); }
+    try
+    {
+        var result = await router.Ask(input, ct);
+        IResult response = result.Status switch
+        {
+            AskStatus.Success => Results.Ok(new { agent = result.Agent, result = result.Result }),
+            AskStatus.InvalidQuestion => Results.BadRequest(new { error = "Question must contain 1 to 2000 characters." }),
+            AskStatus.InvalidParameters => Results.BadRequest(new { error = "Invalid site, target, language, or country." }),
+            AskStatus.Timeout => Results.Json(new { error = "Upstream request timed out." }, statusCode: 504),
+            _ => Results.Json(new { error = "Upstream service unavailable or returned an invalid response." }, statusCode: 502)
+        };
+        return response;
+    }
     finally { slots.Release(); }
 }).WithMetadata(new SiteAccess()).RequireRateLimiting("ask");
 app.Run();
