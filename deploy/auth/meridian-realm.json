@@ -60,6 +60,16 @@
       },
       "protocolMappers": [
         {
+          "name": "consent audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "meridian-consents",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
           "name": "tech audience",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",
@@ -86,6 +96,16 @@
         "pkce.code.challenge.method": "S256"
       },
       "protocolMappers": [
+        {
+          "name": "consent audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "meridian-consents",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
         {
           "name": "hygiene audience",
           "protocol": "openid-connect",

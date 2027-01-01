@@ -1,6 +1,7 @@
 """Create one invited user from an interactive SSH terminal on the Docker host."""
 import getpass
 import json
+import argparse
 import secrets
 import subprocess
 import sys
@@ -9,21 +10,48 @@ import urllib.parse
 import urllib.request
 
 
-def request(path, data, bearer=None):
+def request(path, data, bearer=None, method="POST"):
     headers = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "auth.samedy.xyz"}
     if bearer:
         headers["Authorization"] = "Bearer " + bearer
         headers["Content-Type"] = "application/json"
-        body = json.dumps(data)
+        body = None if data is None else json.dumps(data)
     else:
         headers["Content-Type"] = "application/x-www-form-urlencoded"
-        body = urllib.parse.urlencode(data)
-    req = urllib.request.Request("http://127.0.0.1:18083" + path, body.encode(), headers)
+        body = urllib.parse.urlencode(data).encode()
+    req = urllib.request.Request("http://127.0.0.1:18083" + path,
+                                 None if body is None else body.encode() if isinstance(body, str) else body,
+                                 headers, method=method)
     with urllib.request.urlopen(req, timeout=15) as response:
         return response.read()
 
 
+def reissue(email, token, confirm=input):
+    """Send a fresh password-setup link, without changing the account password."""
+    users = json.loads(request(
+        "/admin/realms/meridian/users?" + urllib.parse.urlencode({"username": email, "exact": "true"}),
+        None, token, method="GET"))
+    if not isinstance(users, list) or len(users) != 1:
+        raise ValueError("Could not prove that exactly one invited account exists.")
+    user = users[0]
+    if (not isinstance(user, dict) or not user.get("id") or user.get("enabled") is not True
+            or user.get("username") != email or user.get("email") != email
+            or user.get("emailVerified") is not False
+            or not isinstance(user.get("requiredActions"), list) or "UPDATE_PASSWORD" not in user["requiredActions"]
+            or not isinstance(user.get("attributes"), dict)
+            or user["attributes"].get("meridianInviteProvisioned") != ["v1"]):
+        raise ValueError("Account is not provably an unaccepted invite; refusing.")
+    if confirm(f"Send a password-setup link to {email}? Type REISSUE to confirm: ").strip() != "REISSUE":
+        raise ValueError("Cancelled. No changes made.")
+    request("/admin/realms/meridian/users/" + urllib.parse.quote(user["id"], safe="")
+            + "/execute-actions-email?lifespan=900", ["UPDATE_PASSWORD"], token, method="PUT")
+
+
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--reissue", action="store_true",
+                        help="send a password-setup link for a provably unaccepted invite")
+    args = parser.parse_args()
     if not sys.stdout.isatty() or not sys.stdin.isatty():
         sys.exit("Use an interactive terminal.")
     email = input("Invited user's email: ").strip()
@@ -38,12 +66,17 @@ if __name__ == "__main__":
         form["totp"] = getpass.getpass("Admin OTP: ")
     try:
         token = json.loads(request("/realms/master/protocol/openid-connect/token", form))["access_token"]
+        if args.reissue:
+            reissue(email, token)
+            print("Password-setup link requested. No password was changed.")
+            sys.exit(0)
         temporary = secrets.token_urlsafe(24)
         print("Save this temporary password privately before creating the account:", temporary)
         if input("Type CREATE after saving it: ").strip() != "CREATE":
             sys.exit("Cancelled. No account created.")
         request("/admin/realms/meridian/users", dict(
             username=email, email=email, enabled=True, emailVerified=False,
+            attributes={"meridianInviteProvisioned": ["v1"]},
             requiredActions=["UPDATE_PASSWORD"],
             credentials=[dict(type="password", value=temporary, temporary=True)]), token)
     except urllib.error.HTTPError as e:

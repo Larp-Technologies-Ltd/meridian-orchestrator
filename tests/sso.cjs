@@ -1,0 +1,107 @@
+// Disposable Keycloak and loopback-only browser callbacks. No live accounts or external APIs.
+const { chromium } = require('playwright-core');
+const { execFileSync } = require('node:child_process');
+const { randomBytes, createHash } = require('node:crypto');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const http = require('node:http');
+const docker = (...args) => execFileSync('docker', args, { encoding: 'utf8' }).trim();
+const nonce = () => randomBytes(32).toString('base64url');
+
+async function run() {
+  const realm = require('../deploy/auth/meridian-realm.json');
+  assert.equal(realm.registrationAllowed, false);
+  assert.equal(realm.sslRequired, 'all');
+  assert.equal(realm.clients.length, 3);
+  realm.sslRequired = 'none'; // This copy runs on a private, ephemeral HTTP port.
+  const password = nonce();
+  realm.users = [{ username: 'synthetic', enabled: true, email: 'test@example.invalid',
+    emailVerified: true, firstName: 'Test', lastName: 'User',
+    credentials: [{ type: 'password', value: password, temporary: false }] }];
+  const callbackServer = http.createServer((_, response) => response.end('callback'));
+  await new Promise(resolve => callbackServer.listen(0, '127.0.0.1', resolve));
+  callbackServer.unref();
+  const callbackOrigin = `http://127.0.0.1:${callbackServer.address().port}`;
+  for (const client of realm.clients) {
+    assert.equal(client.attributes['pkce.code.challenge.method'], 'S256');
+    assert.equal(client.directAccessGrantsEnabled, false);
+    client.redirectUris = [`${callbackOrigin}/${client.clientId}/callback`];
+    client.webOrigins = [callbackOrigin];
+  }
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'meridian-sso-'));
+  let id, browser;
+  try {
+    const file = path.join(tmp, 'meridian-realm.json');
+    fs.writeFileSync(file, JSON.stringify(realm), { mode: 0o644 });
+    id = docker('create', '-p', '127.0.0.1::8080', '-v', `${file}:/opt/keycloak/data/import/meridian-realm.json:ro`,
+      'quay.io/keycloak/keycloak:26.8.4',
+      'start-dev', '--import-realm');
+    docker('start', id);
+    const host = 'http://' + docker('port', id, '8080/tcp');
+    assert.match(host, /^http:\/\/127\.0\.0\.1:\d+$/);
+    const issuer = `${host}/realms/meridian`;
+    const base = `${issuer}/protocol/openid-connect`;
+    const deadline = Date.now() + 90000;
+    while (true) {
+      const res = await fetch(`${issuer}/.well-known/openid-configuration`,
+        { signal: AbortSignal.timeout(2000) }).catch(() => null);
+      if (res?.ok) break;
+      if (Date.now() > deadline || docker('inspect', '-f', '{{.State.Running}}', id) !== 'true')
+        throw new Error('Disposable Keycloak failed to start');
+      await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    browser = await chromium.launch({ executablePath: process.env.CHROMIUM || '/usr/bin/chromium' });
+    const page = await browser.newPage();
+    await page.route('**/*', route => {
+      const origin = new URL(route.request().url()).origin;
+      if (origin === host || origin === callbackOrigin) return route.continue();
+      return route.abort();
+    });
+    let owner;
+    for (const client of realm.clients) {
+      const client_id = client.clientId;
+      const redirect_uri = client.redirectUris[0];
+      const state = nonce(), code_verifier = nonce();
+      const query = new URLSearchParams({ client_id, redirect_uri, state, scope: 'openid',
+        response_type: 'code', code_challenge_method: 'S256',
+        code_challenge: createHash('sha256').update(code_verifier).digest('base64url') });
+      if (owner) query.set('prompt', 'none');
+      await page.goto(`${base}/auth?${query}`);
+      if (!owner) {
+        await page.locator('#username').fill('synthetic');
+        await page.locator('#password').fill(password);
+        await page.locator('#kc-login').click();
+      }
+      await page.waitForURL(url => url.origin + url.pathname === redirect_uri, { timeout: 10000 })
+        .catch(async () => { throw new Error(`${client_id}: ${new URL(page.url()).pathname}: ${await page.title()}`); });
+      const callback = new URL(page.url()).searchParams;
+      assert.equal(callback.get('state'), state);
+      assert.ok(callback.has('code'), `SSO failed: ${callback.get('error')}`);
+      const response = await fetch(`${base}/token`, { method: 'POST', body: new URLSearchParams({
+        grant_type: 'authorization_code', code: callback.get('code'), client_id, redirect_uri, code_verifier }) });
+      assert.equal(response.status, 200);
+      const { access_token } = await response.json();
+      const claims = JSON.parse(Buffer.from(access_token.split('.')[1], 'base64url'));
+      assert.equal(claims.iss, issuer);
+      assert.equal(claims.azp, client_id);
+      assert.ok(claims.sub);
+      owner ??= claims.sub;
+      assert.equal(claims.sub, owner);
+      const audiences = [claims.aud].flat();
+      assert.ok(audiences.includes(client_id.slice('meridian-'.length) + '-api'));
+      if (client_id !== 'meridian-law') {
+        assert.ok(audiences.includes('meridian-consents'));
+        assert.ok(!audiences.includes('law-api'));
+      }
+      console.log('PASS Authorization Code + PKCE:', client_id);
+    }
+  } finally {
+    callbackServer.close();
+    await browser?.close();
+    fs.rmSync(tmp, { recursive: true, force: true });
+    if (id) docker('rm', '-fv', id);
+  }
+}
+run().catch(error => { console.error(error.message.split('\n')[0]); process.exitCode = 1; });

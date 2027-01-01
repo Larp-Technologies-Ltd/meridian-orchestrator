@@ -81,7 +81,7 @@ text, account identifiers or tokens are included in metric labels.
 ## Single sign-on
 
 Run `deploy/auth` as a separate stack with private, randomly generated
-`DB_PASSWORD` and `ADMIN_PASSWORD` in its own `.env` (0600). Back up the
+`DB_PASSWORD` and, for initial provisioning, `ADMIN_PASSWORD` in its own `.env` (0600). Back up the
 PostgreSQL volume. The initial realm is imported only when absent. Configure
 the exact HTTPS callbacks and web origins of `meridian-law`, `meridian-tech` and
 `meridian-hygiene` before sign-in. No wildcard redirects. Each client uses code
@@ -102,3 +102,25 @@ there is any doubt about its identity or the outcome, withhold the password.
 For a verified, unclaimed invitation, reset the password as temporary in
 Keycloak and deliver only the replacement. Never reset a claimed account as
 part of an invitation retry.
+
+See [account recovery and MFA](deploy/auth/OPERATIONS.md), [release automation](deploy/RELEASE.md)
+and [metrics collection](deploy/METRICS.md). The initial realm adds `meridian-consents`
+to tech and hygiene access tokens. Existing realms need the same audience mapper
+on both clients; set Law `Bridge__ConsentAudience=meridian-consents` to enable it.
+This audience grants no chat access.
+
+### Local SSO acceptance
+
+With Docker, Node 22 and Chromium installed, run from the repository root:
+
+```sh
+npm install --no-save --package-lock=false --ignore-scripts playwright-core@1.56.1
+CHROMIUM=/usr/bin/chromium node tests/sso.cjs
+```
+
+This imports a temporary copy of the realm into a disposable Keycloak 26.8.4
+container with HTTP on loopback, synthetic credentials and local callbacks.
+It signs in once and uses `prompt=none` for the other two clients. The test
+checks the authorization code exchange with PKCE, account continuity and
+access token audiences. It does not configure real web origins, test the
+production proxy or change an existing realm.

@@ -3,3 +3,5 @@ obj/
 .env*
 *.user
 out/
+__pycache__/
+node_modules/

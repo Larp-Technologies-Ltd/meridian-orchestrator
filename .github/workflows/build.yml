@@ -5,8 +5,12 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    concurrency:
+      group: meridian-build-${{ github.ref }}
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
+      - run: python3 -B -m unittest discover -s tests -p 'test_*.py'
       - run: docker run --rm -v "$PWD:/repo" -w /repo mcr.microsoft.com/dotnet/sdk:11.0 dotnet test Meridian.slnx -c Release
       - run: docker run --rm -v "$PWD:/repo" -w /repo mcr.microsoft.com/dotnet/sdk:11.0 dotnet run --project tests/RetryChecks
       - run: docker build -t meridian-orchestrator:ci .
@@ -22,3 +26,30 @@ jobs:
           MERIDIAN_TAG=ci docker compose up -d --no-build
           curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18082/health
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18082/api/orchestrator/ask)" = 401
+      - name: Test release receiver offline
+        run: bash deploy/test-release.sh
+      - name: Deploy the tested image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.MERIDIAN_DEPLOY_ENABLED == 'true'
+        env:
+          DEPLOY_SSH_KEY: ${{ secrets.MERIDIAN_DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.MERIDIAN_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_TARGET: ${{ secrets.MERIDIAN_DEPLOY_TARGET }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_SSH_KEY"
+          test -n "$DEPLOY_KNOWN_HOSTS"
+          [[ "$DEPLOY_TARGET" =~ ^[a-zA-Z0-9._-]+@[a-zA-Z0-9._-]+$ ]]
+          mkdir -p -m 700 "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_SSH_KEY" > "$HOME/.ssh/meridian-deploy"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/meridian-deploy" "$HOME/.ssh/known_hosts"
+          docker tag meridian-orchestrator:ci "meridian-orchestrator:$GITHUB_SHA"
+          docker save "meridian-orchestrator:$GITHUB_SHA" > "$RUNNER_TEMP/meridian-image.tar"
+          main="$(git ls-remote --exit-code origin refs/heads/main)"
+          if [[ "${main%%[[:space:]]*}" != "$GITHUB_SHA" ]]; then
+            echo 'Refusing deployment: main has advanced' >&2
+            exit 1
+          fi
+          ssh -i "$HOME/.ssh/meridian-deploy" -o IdentitiesOnly=yes -o BatchMode=yes \
+            -o StrictHostKeyChecking=yes -o ConnectTimeout=15 "$DEPLOY_TARGET" \
+            "deploy $GITHUB_SHA" < "$RUNNER_TEMP/meridian-image.tar"
