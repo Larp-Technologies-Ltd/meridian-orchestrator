@@ -98,7 +98,9 @@ public sealed class Router(IUpstream upstream)
         }
     }
 
-    private static bool IsAgent(string? value) => value is "law" or "tech" or "hygiene";
+    public static IReadOnlyList<string> Agents { get; } = Array.AsReadOnly(["law", "tech", "hygiene"]);
+
+    private static bool IsAgent(string? value) => value is not null && Agents.Contains(value);
 }
 
 public enum AskStatus { Success, InvalidQuestion, InvalidParameters, UpstreamFailure, Timeout, RateLimited, NoSources, LawBadRequest, LawUnavailable }

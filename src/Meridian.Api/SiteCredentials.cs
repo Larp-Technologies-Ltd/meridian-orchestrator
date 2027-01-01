@@ -17,7 +17,7 @@ internal sealed class SiteCredentials
                 throw new InvalidOperationException($"Configure a valid, distinct {name}.");
         }
 
-        foreach (var site in new[] { "law", "tech", "hygiene" })
+        foreach (var site in Meridian.Application.Router.Agents)
         {
             var key = config[$"Sites:{site}"];
             if (key is not { Length: >= 32 and <= 256 } || !Visible(key) || !unique.Add(key))

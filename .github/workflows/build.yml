@@ -12,6 +12,17 @@ jobs:
       - uses: actions/checkout@v4
       - run: python3 -B -m unittest discover -s tests -p 'test_*.py'
       - run: docker run --rm -v "$PWD:/repo" -w /repo mcr.microsoft.com/dotnet/sdk:11.0 dotnet test Meridian.slnx -c Release
+      - name: Ask NVIDIA a synthetic technical question
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        timeout-minutes: 4
+        env:
+          NVIDIA_TEST_API_KEY: ${{ secrets.NVIDIA_TEST_API_KEY }}
+        run: |
+          if [ -z "$NVIDIA_TEST_API_KEY" ]; then
+            echo "::notice::NVIDIA_TEST_API_KEY missing; live NVIDIA check skipped."
+            exit 0
+          fi
+          docker run --rm -e NVIDIA_TEST_API_KEY -v "$PWD:/repo" -w /repo mcr.microsoft.com/dotnet/sdk:11.0 dotnet test Meridian.slnx -c Release --no-build --filter 'FullyQualifiedName~NvidiaLive'
       - run: docker run --rm -v "$PWD:/repo" -w /repo mcr.microsoft.com/dotnet/sdk:11.0 dotnet run --project tests/RetryChecks
       - run: docker build -t meridian-orchestrator:ci .
       - name: Check compose and authentication without provider credentials

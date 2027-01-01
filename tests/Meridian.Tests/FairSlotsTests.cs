@@ -79,6 +79,45 @@ public sealed class FairSlotsTests
     }
 
     [Fact]
+    public async Task CancellationRacingWithHandOffPreservesCapacity()
+    {
+        var slots = new FairSlots(TimeSpan.FromSeconds(5));
+        var timeout = TimeSpan.FromSeconds(1);
+        for (var round = 0; round < 100; round++)
+        {
+            for (var i = 0; i < 3; i++)
+                Assert.True(await slots.EnterAsync("law", default).WaitAsync(timeout));
+
+            using var cts = new CancellationTokenSource();
+            var contender = slots.EnterAsync("tech", cts.Token);
+            var next = slots.EnterAsync("hygiene", default);
+            var release = Task.Run(() => slots.Release("law"));
+            cts.Cancel();
+            await release;
+
+            try
+            {
+                Assert.True(await contender.WaitAsync(timeout));
+                Assert.False(next.IsCompleted);
+                slots.Release("tech");
+            }
+            catch (OperationCanceledException) when (contender.IsCanceled)
+            {
+                // Cancellation won; the successor must get the slot without another release.
+            }
+
+            Assert.True(await next.WaitAsync(timeout));
+            var fourth = slots.EnterAsync("tech", default);
+            Assert.False(fourth.IsCompleted);
+            slots.Release("hygiene");
+            Assert.True(await fourth.WaitAsync(timeout));
+            slots.Release("tech");
+            slots.Release("law");
+            slots.Release("law");
+        }
+    }
+
+    [Fact]
     public async Task TimeoutReturnsFalseAndReleaseRestoresCapacity()
     {
         var slots = new FairSlots(TimeSpan.FromMilliseconds(50));

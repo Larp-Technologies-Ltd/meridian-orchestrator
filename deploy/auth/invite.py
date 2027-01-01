@@ -1,29 +1,19 @@
 """Create one invited user from an interactive SSH terminal on the Docker host."""
-import getpass
-import json
 import argparse
+import json
 import secrets
-import subprocess
 import sys
 import urllib.error
 import urllib.parse
-import urllib.request
+
+if __package__:
+    from . import kcadmin
+else:
+    import kcadmin
 
 
 def request(path, data, bearer=None, method="POST"):
-    headers = {"X-Forwarded-Proto": "https", "X-Forwarded-Host": "auth.samedy.xyz"}
-    if bearer:
-        headers["Authorization"] = "Bearer " + bearer
-        headers["Content-Type"] = "application/json"
-        body = None if data is None else json.dumps(data)
-    else:
-        headers["Content-Type"] = "application/x-www-form-urlencoded"
-        body = urllib.parse.urlencode(data).encode()
-    req = urllib.request.Request("http://127.0.0.1:18083" + path,
-                                 None if body is None else body.encode() if isinstance(body, str) else body,
-                                 headers, method=method)
-    with urllib.request.urlopen(req, timeout=15) as response:
-        return response.read()
+    return kcadmin.request(path, data, bearer, method=method, base=kcadmin.DEFAULT_BASE_URL)
 
 
 def reissue(email, token, confirm=input):
@@ -34,12 +24,8 @@ def reissue(email, token, confirm=input):
     if not isinstance(users, list) or len(users) != 1:
         raise ValueError("Could not prove that exactly one invited account exists.")
     user = users[0]
-    if (not isinstance(user, dict) or not user.get("id") or user.get("enabled") is not True
-            or user.get("username") != email or user.get("email") != email
-            or user.get("emailVerified") is not False
-            or not isinstance(user.get("requiredActions"), list) or "UPDATE_PASSWORD" not in user["requiredActions"]
-            or not isinstance(user.get("attributes"), dict)
-            or user["attributes"].get("meridianInviteProvisioned") != ["v1"]):
+    if (not kcadmin.unaccepted_invite(user)
+            or user.get("username") != email or user.get("email") != email):
         raise ValueError("Account is not provably an unaccepted invite; refusing.")
     if confirm(f"Send a password-setup link to {email}? Type REISSUE to confirm: ").strip() != "REISSUE":
         raise ValueError("Cancelled. No changes made.")
@@ -47,7 +33,7 @@ def reissue(email, token, confirm=input):
             + "/execute-actions-email?lifespan=900", ["UPDATE_PASSWORD"], token, method="PUT")
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--reissue", action="store_true",
                         help="send a password-setup link for a provably unaccepted invite")
@@ -57,15 +43,8 @@ if __name__ == "__main__":
     email = input("Invited user's email: ").strip()
     if email.count("@") != 1 or any(c.isspace() for c in email) or not all(email.split("@")):
         sys.exit("Invalid email.")
-    admin = input("Admin username [bootstrap]: ").strip() or "bootstrap"
-    password = (subprocess.check_output(["docker", "compose", "exec", "-T", "keycloak",
-                                        "printenv", "KC_BOOTSTRAP_ADMIN_PASSWORD"], text=True).strip()
-                if admin == "bootstrap" else getpass.getpass("Admin password: "))
-    form = dict(client_id="admin-cli", grant_type="password", username=admin, password=password)
-    if admin != "bootstrap":
-        form["totp"] = getpass.getpass("Admin OTP: ")
     try:
-        token = json.loads(request("/realms/master/protocol/openid-connect/token", form))["access_token"]
+        token = kcadmin.interactive_token(base=kcadmin.DEFAULT_BASE_URL)
         if args.reissue:
             reissue(email, token)
             print("Password-setup link requested. No password was changed.")
@@ -84,3 +63,7 @@ if __name__ == "__main__":
     except (OSError, ValueError, KeyError):
         sys.exit("Request outcome unknown. Verify the account in Keycloak before retrying or delivering credentials.")
     print("Account created. Deliver the saved password privately to the verified recipient.")
+
+
+if __name__ == "__main__":
+    main()

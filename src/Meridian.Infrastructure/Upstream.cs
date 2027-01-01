@@ -76,7 +76,7 @@ public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) 
             !root.TryGetProperty("choices", out var choices) || choices.ValueKind != JsonValueKind.Array ||
             choices.GetArrayLength() == 0 || choices[0].ValueKind != JsonValueKind.Object ||
             (choices[0].TryGetProperty("finish_reason", out var finish) &&
-             finish.ValueKind == JsonValueKind.String && finish.GetString() == "length") ||
+             finish.ValueKind == JsonValueKind.String && finish.GetString() is "length" or "content_filter") ||
             !choices[0].TryGetProperty("message", out var message) || message.ValueKind != JsonValueKind.Object ||
             !message.TryGetProperty("content", out var content) || content.ValueKind != JsonValueKind.String ||
             string.IsNullOrWhiteSpace(content.GetString()) || content.GetString()!.Length > 32768)

@@ -57,7 +57,7 @@ def service_token(base=None):
 
 
 def interactive_token(base=None):
-    """Owner-only fallback mirroring invite.py: bootstrap or permanent admin."""
+    """Interactive owner login with the bootstrap or permanent admin account."""
     admin = input("Admin username [bootstrap]: ").strip() or "bootstrap"
     password = (subprocess.check_output(["docker", "compose", "exec", "-T", "keycloak",
                                          "printenv", "KC_BOOTSTRAP_ADMIN_PASSWORD"], text=True).strip()

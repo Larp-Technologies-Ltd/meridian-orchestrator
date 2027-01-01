@@ -38,14 +38,14 @@ public sealed class LawMonitor(IHttpClientFactory clients, IConfiguration config
             var stage = "readiness";
             try
             {
-                using var response = await client.GetAsync("/health/ready", timeout.Token);
-                response.EnsureSuccessStatusCode();
+                using (var response = await client.GetAsync("/health/ready", HttpCompletionOption.ResponseHeadersRead, timeout.Token))
+                    response.EnsureSuccessStatusCode();
                 if (config["Law:BridgeKey"] is { Length: > 0 } key)
                 {
                     stage = "heartbeat";
                     using var pulse = new HttpRequestMessage(HttpMethod.Post, "/api/bridge/heartbeat");
                     pulse.Headers.Add("X-Agent-Key", key);
-                    using var result = await client.SendAsync(pulse, timeout.Token);
+                    using var result = await client.SendAsync(pulse, HttpCompletionOption.ResponseHeadersRead, timeout.Token);
                     result.EnsureSuccessStatusCode();
                 }
                 status.Report(true);

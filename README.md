@@ -77,6 +77,9 @@ infrastructure. Rotate both deployments together when changing NIM
 credentials so neither service keeps exhausting the shared budget.
 Run HTTP tests with `dotnet test Meridian.slnx -c Release` and adapter checks
 with `dotnet run --project tests/RetryChecks`. Both use synthetic responses.
+Set `NVIDIA_TEST_API_KEY` to enable one paid technical question through the
+local API. CI uses this optional repository secret only on pushes to `main`.
+A failed live check blocks deployment. Pull requests use simulated responses.
 
 `GET /health` checks the process. `/health/ready` and `/api/agents/status`
 use a Law readiness probe every 30 seconds, including the heartbeat if enabled.

@@ -14,7 +14,7 @@ public sealed class ApiTests
     private const string Ask = "/api/orchestrator/ask";
     private static readonly string Tech = new('t', 40);
 
-    private static WebApplicationFactory<Program> Factory(HttpMessageHandler handler, string? bridge = null,
+    private static WebApplicationFactory<Program> Factory(HttpMessageHandler? handler, string? bridge = null,
         IReadOnlyDictionary<string, string?>? settings = null) =>
         new WebApplicationFactory<Program>().WithWebHostBuilder(b =>
         {
@@ -28,8 +28,86 @@ public sealed class ApiTests
             if (settings is not null)
                 foreach (var (key, value) in settings)
                     b.UseSetting(key, value ?? string.Empty);
-            b.ConfigureServices(s => s.AddHttpClient("upstream").ConfigurePrimaryHttpMessageHandler(() => handler));
+            if (handler is not null)
+                b.ConfigureServices(s => s.AddHttpClient("upstream").ConfigurePrimaryHttpMessageHandler(() => handler));
         });
+
+    private sealed class NvidiaLiveAttribute : FactAttribute
+    {
+        public NvidiaLiveAttribute()
+        {
+            if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("NVIDIA_TEST_API_KEY")))
+                Skip = "Set NVIDIA_TEST_API_KEY to enable paid NVIDIA requests.";
+        }
+    }
+
+    [NvidiaLive]
+    public async Task NvidiaLive_TechAnswersSyntheticQuestion()
+    {
+        var key = Environment.GetEnvironmentVariable("NVIDIA_TEST_API_KEY");
+        Assert.False(string.IsNullOrWhiteSpace(key));
+        using var factory = Factory(null, settings: new Dictionary<string, string?> { ["AI:Nvidia:ApiKey"] = key });
+        using var client = factory.CreateClient();
+        client.Timeout = TimeSpan.FromSeconds(150);
+        client.DefaultRequestHeaders.Add("X-Agent-Key", Tech);
+        using var response = await client.PostAsJsonAsync(Ask, new
+        {
+            site = "tech", target = "tech", question = "Convert binary 101010 to decimal. Reply with digits only."
+        });
+        response.EnsureSuccessStatusCode();
+        var answer = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("tech", answer.GetProperty("agent").GetString());
+        Assert.Contains("42", answer.GetProperty("result").GetString());
+    }
+
+    [Theory]
+    [InlineData("stop", 200)]
+    [InlineData("content_filter", 502)]
+    [InlineData("length", 502)]
+    public async Task AutoRoutesQuestionAndRejectsInterruptedCompletion(string finish, int status)
+    {
+        var handler = new CompletionHandler(finish);
+        using var factory = Factory(handler);
+        using var client = factory.CreateClient();
+        client.DefaultRequestHeaders.Add("X-Agent-Key", Tech);
+        using var response = await client.PostAsJsonAsync(Ask,
+            new { site = "tech", target = "auto", question = "What is a byte?" });
+        Assert.Equal(status, (int)response.StatusCode);
+        Assert.Equal(2, handler.Calls);
+        var body = await response.Content.ReadAsStringAsync();
+        if (status == 200)
+        {
+            using var json = JsonDocument.Parse(body);
+            Assert.Equal("tech", json.RootElement.GetProperty("agent").GetString());
+            Assert.Equal("Eight bits.", json.RootElement.GetProperty("result").GetString());
+        }
+        else Assert.DoesNotContain("Eight bits.", body);
+    }
+
+    private sealed class CompletionHandler(string finish) : HttpMessageHandler
+    {
+        public int Calls { get; private set; }
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
+        {
+            if (request.RequestUri!.Host == "example.invalid") return new(HttpStatusCode.OK);
+            Assert.Equal("https://integrate.api.nvidia.com/v1/chat/completions", request.RequestUri.AbsoluteUri);
+            Assert.Equal(HttpMethod.Post, request.Method);
+            Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+            var payload = await request.Content!.ReadFromJsonAsync<JsonElement>(ct);
+            Assert.Equal("What is a byte?", payload.GetProperty("messages")[1].GetProperty("content").GetString());
+            var classification = ++Calls == 1;
+            Assert.Equal(classification ? 512 : 1024, payload.GetProperty("max_tokens").GetInt32());
+            return new(HttpStatusCode.OK)
+            {
+                Content = JsonContent.Create(new
+                {
+                    choices = new[] { new { finish_reason = classification ? "stop" : finish,
+                        message = new { content = classification ? "tech" : "Eight bits." } } }
+                })
+            };
+        }
+    }
 
     [Theory]
     [InlineData(400, 400)]
@@ -188,10 +266,19 @@ public sealed class ApiTests
         Assert.Equal(HttpStatusCode.BadGateway, accepted.StatusCode);
     }
 
+    [Fact]
+    public void RawLanguageQualityAllowsAtMostThreeDecimalPlaces()
+    {
+        // HttpClient rounds the weight before it reaches TestServer.
+        Assert.Equal("en", ErrorMessages.AcceptLanguage("ru;q=0.1234"));
+        Assert.Equal("ru", ErrorMessages.AcceptLanguage("ru;q=0.123"));
+    }
+
     [Theory]
     [InlineData("ru;q=abc")]
     [InlineData("ru;q=2")]
     [InlineData("ru;q=-1")]
+    [InlineData("ru;q=0;q=1")]
     [InlineData("zz;q=0.9, ru;q=abc")]
     public async Task MalformedQualityFallsBackToEnglish(string header)
     {

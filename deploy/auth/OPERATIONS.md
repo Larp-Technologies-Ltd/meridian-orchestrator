@@ -4,6 +4,10 @@ Run `python3 registration.py` on the host after import with owner credentials.
 Self-registration uses username and password. Email and names are admin-only.
 The invitation tools below are optional. Public usernames do not prove identity.
 
+Keep `kcadmin.py` beside `invite.py` when copying the scripts to the Docker host.
+`invite.py` always uses `http://127.0.0.1:18083`, including for login, and
+ignores `MERIDIAN_AUTH_BASE_URL`.
+
 Run `invite.py` only from an interactive terminal on the Docker host. The
 normal flow creates a new account with the `meridianInviteProvisioned=v1`
 attribute, `emailVerified=false`, and the required `UPDATE_PASSWORD` action.

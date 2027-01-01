@@ -1,10 +1,9 @@
-using System.Globalization;
+using Microsoft.Net.Http.Headers;
 
 internal static class ErrorMessages
 {
     public static string Normalize(string? language) =>
-        language?.Trim().ToLowerInvariant() is "uk" ? "uk" :
-        language?.Trim().ToLowerInvariant() is "ru" ? "ru" : "en";
+        language?.Trim().ToLowerInvariant() switch { "uk" => "uk", "ru" => "ru", _ => "en" };
 
     public static string AcceptLanguage(string header)
     {
@@ -12,15 +11,13 @@ internal static class ErrorMessages
         var bestQuality = 0.0;
         foreach (var item in header.Split(','))
         {
-            var parts = item.Split(';', StringSplitOptions.TrimEntries);
-            var language = parts[0].Trim().Split('-')[0].ToLowerInvariant();
+            if (!StringWithQualityHeaderValue.TryParse(item.Trim(), out var preference)) continue;
+            // The framework parser accepts more than the three digits allowed by RFC 9110.
+            var point = item.IndexOf('.');
+            if (point >= 0 && item.AsSpan(point + 1).TrimEnd().Length > 3) continue;
+            var language = preference.Value.ToString().Split('-')[0].ToLowerInvariant();
             if (language is not ("en" or "uk" or "ru")) continue;
-            var quality = 1.0;
-            foreach (var part in parts.Skip(1))
-                if (part.StartsWith("q=", StringComparison.OrdinalIgnoreCase) &&
-                    (!double.TryParse(part.AsSpan(2), NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out quality) ||
-                     quality is < 0 or > 1))
-                    quality = 0;
+            var quality = preference.Quality ?? 1.0;
             if (quality > bestQuality) { best = language; bestQuality = quality; }
         }
         return best;

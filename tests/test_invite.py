@@ -1,4 +1,5 @@
 import json
+import os
 import unittest
 from unittest.mock import patch
 
@@ -20,6 +21,29 @@ def invited_user(**changes):
 
 
 class ReissueTests(unittest.TestCase):
+    def test_login_create_and_reissue_ignore_base_url_override(self):
+        with (
+            patch.dict(os.environ, MERIDIAN_AUTH_BASE_URL="https://override.invalid"),
+            patch("sys.argv", ["invite.py"]),
+            patch("sys.stdin.isatty", return_value=True),
+            patch("sys.stdout.isatty", return_value=True),
+            patch("builtins.input", side_effect=["person@example.com", "admin", "CREATE"]),
+            patch("builtins.print"),
+            patch("getpass.getpass", return_value="test"),
+            patch("urllib.request.urlopen") as urlopen,
+        ):
+            urlopen.return_value.__enter__.return_value.read.side_effect = [
+                b'{"access_token":"token"}', b"", json.dumps([invited_user()]).encode(), b"",
+            ]
+            invite.main()
+            invite.reissue("person@example.com", "token", lambda _: "REISSUE")
+        self.assertEqual([call.args[0].full_url for call in urlopen.call_args_list], [
+            "http://127.0.0.1:18083/realms/master/protocol/openid-connect/token",
+            "http://127.0.0.1:18083/admin/realms/meridian/users",
+            "http://127.0.0.1:18083/admin/realms/meridian/users?username=person%40example.com&exact=true",
+            "http://127.0.0.1:18083/admin/realms/meridian/users/user-1/execute-actions-email?lifespan=900",
+        ])
+
     def test_sends_action_link_after_explicit_confirmation(self):
         with patch.object(invite, "request", side_effect=[
             json.dumps([invited_user()]).encode(), b"",
@@ -42,6 +66,7 @@ class ReissueTests(unittest.TestCase):
             [invited_user(enabled=False)],
             [invited_user(attributes=None)],
             [invited_user(username="other@example.com")],
+            [invited_user(email="other@example.com")],
             [invited_user(requiredActions=[])],
             [invited_user(attributes={})],
             [invited_user(), invited_user(id="user-2")],
