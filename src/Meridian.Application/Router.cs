@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace Waw.Application;
+namespace Meridian.Application;
 
 public sealed record AskRequest(string? Question, string? Site, string? Language = null, string? Country = null, string? Target = null);
 

@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.RateLimiting;
-using Waw.Application;
-using Waw.Infrastructure;
+using Meridian.Application;
+using Meridian.Infrastructure;
 
 var builder = WebApplication.CreateBuilder(args);
 var config = builder.Configuration;
@@ -62,7 +62,7 @@ app.MapGet("/health", () => Results.Ok());
 app.MapGet("/health/ready", (Availability status) => status.LawReady ? Results.Ok() : Results.StatusCode(503));
 app.MapGet("/api/agents/status", (Availability status) => new
 {
-    name = "WAW", routerName = "orchestrator",
+    name = "Meridian", routerName = "orchestrator",
     status = status.LawReady ? "ready" : status.Checked ? "error" : "loading",
     agentCount = status.LawReady ? 1 : 0
 });

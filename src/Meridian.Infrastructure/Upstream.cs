@@ -2,9 +2,9 @@ using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.Extensions.Configuration;
-using Waw.Application;
+using Meridian.Application;
 
-namespace Waw.Infrastructure;
+namespace Meridian.Infrastructure;
 
 public sealed class Upstream(IHttpClientFactory clients, IConfiguration config) : IUpstream
 {

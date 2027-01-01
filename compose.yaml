@@ -1,8 +1,8 @@
-name: waw-orchestrator
+name: meridian-orchestrator
 services:
   api:
     build: .
-    image: waw-orchestrator:${WAW_TAG:-local}
+    image: meridian-orchestrator:${MERIDIAN_TAG:-local}
     restart: unless-stopped
     env_file: .env
     environment:

@@ -1,7 +1,7 @@
 using System.Net;
 using Microsoft.Extensions.Configuration;
-using Waw.Application;
-using Waw.Infrastructure;
+using Meridian.Application;
+using Meridian.Infrastructure;
 
 var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
 {

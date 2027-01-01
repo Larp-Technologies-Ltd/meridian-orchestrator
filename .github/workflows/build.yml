@@ -8,7 +8,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - run: docker run --rm -v "$PWD:/repo" -w /repo mcr.microsoft.com/dotnet/sdk:11.0 dotnet run --project tests/RetryChecks
-      - run: docker build -t waw-orchestrator:ci .
+      - run: docker build -t meridian-orchestrator:ci .
       - name: Check compose and authentication without provider credentials
         run: |
           umask 077
@@ -17,6 +17,6 @@ jobs:
           done > .env
           echo "AI__Nvidia__ApiKey=unused" >> .env
           echo "Law__AccessKey=unused" >> .env
-          WAW_TAG=ci docker compose up -d --no-build
+          MERIDIAN_TAG=ci docker compose up -d --no-build
           curl --retry 10 --retry-all-errors --retry-delay 1 -fsS http://127.0.0.1:18082/health
           test "$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:18082/api/orchestrator/ask)" = 401

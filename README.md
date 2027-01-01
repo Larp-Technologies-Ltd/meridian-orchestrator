@@ -1,4 +1,4 @@
-# WAW Orchestrator
+# Meridian Orchestrator
 
 ASP.NET Core 11 routing service for three server-side clients. No database or
 conversation storage. Technical and digital hygiene answers use distinct NVIDIA
@@ -8,9 +8,9 @@ writes or autonomous actions. Keep all keys on trusted servers.
 
 ## Structure
 
-- `src/Waw.Api`: ASP.NET Core endpoints, authentication and composition.
-- `src/Waw.Application`: routing rules and contracts.
-- `src/Waw.Infrastructure`: Law and NVIDIA adapters.
+- `src/Meridian.Api`: ASP.NET Core endpoints, authentication and composition.
+- `src/Meridian.Application`: routing rules and contracts.
+- `src/Meridian.Infrastructure`: Law and NVIDIA adapters.
 - `tests/smoke.py`: deployed HTTP checks.
 - `deploy/auth/`: separate Keycloak stack and initial realm.
 
@@ -66,16 +66,16 @@ heartbeat. Readiness does not consume NIM credits or guarantee provider availabi
 Run `deploy/auth` as a separate stack with private, randomly generated
 `DB_PASSWORD` and `ADMIN_PASSWORD` in its own `.env` (0600). Back up the
 PostgreSQL volume. The initial realm is imported only when absent. Configure
-the exact HTTPS callbacks and web origins of `waw-law`, `waw-tech` and
-`waw-hygiene` before sign-in. No wildcard redirects. Each client uses code
+the exact HTTPS callbacks and web origins of `meridian-law`, `meridian-tech` and
+`meridian-hygiene` before sign-in. No wildcard redirects. Each client uses code
 flow with PKCE S256 and has its own API audience. Registration is disabled.
 Provision users through the private admin API with temporary passwords and
 required password changes. For invitations by email configure SMTP first.
 Create a permanent MFA-protected administrator and retire the bootstrap account.
-Publish only `/realms/waw/*` and `/resources/*` over HTTPS; keep the management
+Publish only `/realms/meridian/*` and `/resources/*` over HTTPS; keep the management
 port, admin API and master realm private.
 
-On the server, run `cd ~/waw-auth` then `python3 invite.py` in a private
+On the server, run `cd ~/meridian-auth` then `python3 invite.py` in a private
 interactive terminal. This creates an account, without sending email. Verify
 the recipient independently, deliver the temporary password privately and
 disable unclaimed accounts. The first login requires a password change.

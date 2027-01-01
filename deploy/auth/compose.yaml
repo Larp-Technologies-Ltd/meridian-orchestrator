@@ -1,4 +1,4 @@
-name: waw-auth
+name: meridian-auth
 services:
   db:
     image: postgres:17-alpine
@@ -40,7 +40,7 @@ services:
       - "127.0.0.1:19083:9000"
     networks: [default, storage]
     volumes:
-      - ./waw-realm.json:/opt/keycloak/data/import/waw-realm.json:ro
+      - ./meridian-realm.json:/opt/keycloak/data/import/meridian-realm.json:ro
     mem_limit: 1280m
     security_opt: ["no-new-privileges:true"]
 networks:

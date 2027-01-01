@@ -1,13 +1,14 @@
-<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk.Web">
   <PropertyGroup>
     <TargetFramework>net11.0</TargetFramework>
     <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <AssemblyName>Meridian</AssemblyName>
   </PropertyGroup>
   <ItemGroup>
-    <FrameworkReference Include="Microsoft.AspNetCore.App" />
-    <ProjectReference Include="../Waw.Application/Waw.Application.csproj" />
+    <ProjectReference Include="../Meridian.Application/Meridian.Application.csproj" />
+    <ProjectReference Include="../Meridian.Infrastructure/Meridian.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

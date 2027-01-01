@@ -1,5 +1,5 @@
 {
-  "realm": "waw",
+  "realm": "meridian",
   "enabled": true,
   "registrationAllowed": false,
   "resetPasswordAllowed": false,
@@ -18,7 +18,7 @@
   "passwordPolicy": "length(14)",
   "clients": [
     {
-      "clientId": "waw-law",
+      "clientId": "meridian-law",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -45,7 +45,7 @@
       ]
     },
     {
-      "clientId": "waw-tech",
+      "clientId": "meridian-tech",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,
@@ -72,7 +72,7 @@
       ]
     },
     {
-      "clientId": "waw-hygiene",
+      "clientId": "meridian-hygiene",
       "enabled": true,
       "protocol": "openid-connect",
       "publicClient": true,

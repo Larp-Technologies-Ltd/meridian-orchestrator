@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/Meridian.Api/Meridian.Api.csproj" />
+    <Project Path="src/Meridian.Application/Meridian.Application.csproj" />
+    <Project Path="src/Meridian.Infrastructure/Meridian.Infrastructure.csproj" />
+  </Folder>
+</Solution>

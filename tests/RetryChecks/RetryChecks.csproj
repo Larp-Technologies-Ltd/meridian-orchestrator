@@ -7,6 +7,6 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="../../src/Waw.Infrastructure/Waw.Infrastructure.csproj" />
+    <ProjectReference Include="../../src/Meridian.Infrastructure/Meridian.Infrastructure.csproj" />
   </ItemGroup>
 </Project>

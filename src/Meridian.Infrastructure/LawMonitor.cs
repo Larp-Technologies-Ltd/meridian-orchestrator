@@ -1,7 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 
-namespace Waw.Infrastructure;
+namespace Meridian.Infrastructure;
 
 public sealed class Availability
 {

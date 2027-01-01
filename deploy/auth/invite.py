@@ -39,7 +39,7 @@ if __name__ == "__main__":
     try:
         token = json.loads(request("/realms/master/protocol/openid-connect/token", form))["access_token"]
         temporary = secrets.token_urlsafe(24)
-        request("/admin/realms/waw/users", dict(
+        request("/admin/realms/meridian/users", dict(
             username=email, email=email, enabled=True, emailVerified=False,
             requiredActions=["UPDATE_PASSWORD"],
             credentials=[dict(type="password", value=temporary, temporary=True)]), token)
