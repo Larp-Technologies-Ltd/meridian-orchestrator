@@ -66,6 +66,17 @@ class CheckRealmTests(unittest.TestCase):
                     live_realm(self.template),
                     live_clients(self.template, origins=origins)), 1)
 
+    def test_template_contains_minimal_automation_client(self):
+        automation = [c for c in self.template["clients"]
+                      if c["clientId"] == "meridian-auth-automation"]
+        self.assertEqual(len(automation), 1)
+        client = automation[0]
+        self.assertFalse(client["publicClient"])
+        self.assertTrue(client["serviceAccountsEnabled"])
+        self.assertFalse(client["standardFlowEnabled"])
+        self.assertFalse(client["directAccessGrantsEnabled"])
+        self.assertFalse(client["implicitFlowEnabled"])
+
     def test_unexpected_meridian_client_is_drift(self):
         clients = live_clients(self.template) + [{
             "clientId": "meridian-mystery", "enabled": True, "publicClient": True,

@@ -24,6 +24,9 @@ One-time setup by the owner (never automated by the script itself):
    *Service accounts enabled* and assign exactly these `realm-management`
    roles to its service account: `view-realm`, `view-users`, `query-users`,
    `manage-users`. Do not assign `realm-admin` or any master-realm role.
+   The client is part of `meridian-realm.json`, so hosts that imported the
+   realm already have it and the drift check covers it; a fresh import still
+   needs the secret generated once (console or `client-secret` endpoint).
 2. Store the client credentials in `/etc/meridian-auth/automation.env`
    (root-owned, mode 0600), never in a repository, image or log:
 
@@ -38,6 +41,11 @@ One-time setup by the owner (never automated by the script itself):
    17 3 * * * root . /etc/meridian-auth/automation.env && cd /home/meridian-auth && /usr/bin/python3 invite_policy.py --apply >> /var/log/meridian-invites.log 2>&1
    45 4 * * * root . /etc/meridian-auth/automation.env && cd /home/meridian-auth && /usr/bin/python3 check_realm.py >> /var/log/meridian-realm-check.log 2>&1
    ```
+
+On systems without cron (for example NixOS with cron disabled), use systemd
+timers instead: two oneshot services that read the same env file via
+`EnvironmentFile`, enabled with `systemctl enable --now
+meridian-invite-expire.timer meridian-realm-check.timer`.
 
 Without the environment variables the scripts require an interactive terminal
 and fall back to the bootstrap or permanent-administrator login, the same
