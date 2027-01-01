@@ -6,6 +6,77 @@ attribute, `emailVerified=false`, and the required `UPDATE_PASSWORD` action.
 Keep the generated temporary password private and deliver it only to the
 verified recipient.
 
+## Automated invitation lifecycle
+
+`invite_policy.py` disables provably unaccepted invitations once they outlive
+their window, so access expiry does not depend on manual remembering. It
+touches only accounts with the `meridianInviteProvisioned=v1` marker,
+`emailVerified=false` and a pending `UPDATE_PASSWORD` action; claimed accounts
+are never modified. Disabling is one-way from the script's perspective: it
+revokes sign-in, keeps the account for audit, and reactivation stays a manual,
+identity-verified administrator action (`invite.py --reissue` intentionally
+refuses disabled accounts).
+
+One-time setup by the owner (never automated by the script itself):
+
+1. In the private Keycloak administration console, create the confidential
+   client `meridian-auth-automation` in the `meridian` realm with
+   *Service accounts enabled* and assign exactly these `realm-management`
+   roles to its service account: `view-realm`, `view-users`, `query-users`,
+   `manage-users`. Do not assign `realm-admin` or any master-realm role.
+2. Store the client credentials in `/etc/meridian-auth/automation.env`
+   (root-owned, mode 0600), never in a repository, image or log:
+
+   ```dotenv
+   MERIDIAN_AUTH_CLIENT_ID=meridian-auth-automation
+   MERIDIAN_AUTH_CLIENT_SECRET=<client secret>
+   ```
+
+3. Add cron entries on the auth host (example, adjust user and paths):
+
+   ```cron
+   17 3 * * * root . /etc/meridian-auth/automation.env && cd /home/meridian-auth && /usr/bin/python3 invite_policy.py --apply >> /var/log/meridian-invites.log 2>&1
+   45 4 * * * root . /etc/meridian-auth/automation.env && cd /home/meridian-auth && /usr/bin/python3 check_realm.py >> /var/log/meridian-realm-check.log 2>&1
+   ```
+
+Without the environment variables the scripts require an interactive terminal
+and fall back to the bootstrap or permanent-administrator login, the same
+path as `invite.py`. Run a dry run first (`invite_policy.py` without
+`--apply`) to review candidates. Every change is appended to `audit.jsonl`
+next to the script (mode 0600) with UTC time, user id, username and reason;
+review it periodically. Residual risk: the `manage-users` role could in
+principle change other realm accounts' passwords, so rotate the automation
+secret on a fixed schedule (for example every 90 days), keep the client
+realm-scoped and alert on audit entries you did not cause.
+
+## Configuration drift check
+
+`check_realm.py` is read-only and compares the live realm with the committed
+`meridian-realm.json`: registration and self-service password reset stay
+closed, brute-force protection stays on, every client keeps PKCE S256, its
+audience mappers and the flow flags, and redirect/web origins stay explicit
+`https://` without wildcards. Exit code 0 means no drift; 1 means drift or an
+unreadable realm, which cron can turn into an alert. A newly added legitimate
+`meridian-*` client is reported until it is added to the template.
+
+## Disaster recovery
+
+- Back up the auth database regularly:
+  `docker compose exec db pg_dump -U keycloak -Fc keycloak > keycloak-<date>.dump`,
+  copy it off-host encrypted, and rehearse a restore into a disposable stack
+  (the SSO acceptance test in `tests/sso.cjs` shows the disposable pattern).
+- The realm definition itself lives in `meridian-realm.json` and is imported
+  only when absent, so a restore keeps the live realm; re-verify it with
+  `check_realm.py`.
+- Losing all administrative access: restore the database, then start Keycloak
+  with `ADMIN_PASSWORD` set. The bootstrap account is created when missing;
+  use it to re-create a permanent MFA-protected administrator, verify that
+  account, and disable the bootstrap again. This verified recovery path is a
+  precondition for retiring the bootstrap deployment credentials.
+- Automation never manages MFA and never touches the `master` realm. The
+  owner's permanent administrator keeps its human-bound MFA; the automation
+  service account is a separate, minimal, rotating credential.
+
 Email recovery requires working realm SMTP and an admin-only user profile
 attribute named `meridianInviteProvisioned` (single string, admin read/write,
 no user write access). Verify that Keycloak persists it. Without SMTP or a
