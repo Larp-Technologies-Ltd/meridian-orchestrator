@@ -1,5 +1,16 @@
 # Keycloak account operations
 
+## Login theme
+
+Copy `themes/meridian` next to `compose.yaml` (keep the `themes/` directory).
+The read-only mount serves the login and registration styles from Keycloak.
+New imports select `meridian`; for an existing realm select **Realm settings →
+Themes → Login theme → meridian** after the mount is available. Leave the
+admin theme and the master realm unchanged. Select the previous login theme
+before removing the mount to roll back. The API image does not ship Keycloak.
+
+## Registration
+
 Run `python3 registration.py` on the host after import with owner credentials.
 Self-registration uses username and password. Email and names are admin-only.
 The invitation tools below are optional. Public usernames do not prove identity.

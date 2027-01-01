@@ -41,6 +41,7 @@ services:
     networks: [default, storage]
     volumes:
       - ./meridian-realm.json:/opt/keycloak/data/import/meridian-realm.json:ro
+      - ./themes/meridian:/opt/keycloak/themes/meridian:ro
     mem_limit: 1280m
     security_opt: ["no-new-privileges:true"]
 networks:

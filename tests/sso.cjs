@@ -36,6 +36,7 @@ async function run() {
     const file = path.join(tmp, 'meridian-realm.json');
     fs.writeFileSync(file, JSON.stringify(realm), { mode: 0o644 });
     id = docker('create', '-p', '127.0.0.1::8080', '-v', `${file}:/opt/keycloak/data/import/meridian-realm.json:ro`,
+      '-v', `${path.resolve(__dirname, '../deploy/auth/themes/meridian')}:/opt/keycloak/themes/meridian:ro`,
       '-e', 'KC_BOOTSTRAP_ADMIN_USERNAME=bootstrap', '-e', `KC_BOOTSTRAP_ADMIN_PASSWORD=${adminPassword}`,
       'quay.io/keycloak/keycloak:26.8.4',
       'start-dev', '--import-realm');
@@ -77,10 +78,28 @@ registration.apply(token, base)
         response_type: 'code', code_challenge_method: 'S256',
         code_challenge: createHash('sha256').update(code_verifier).digest('base64url') });
       if (owner) query.set('prompt', 'none');
+      if (!owner) {
+        for (const [lang, title] of [['ru', 'Вход в Meridian'], ['uk', 'Вхід у Meridian']]) {
+          await page.goto(`${base}/auth?${query}&ui_locales=${lang}`);
+          const heading = await page.locator('#kc-page-title').innerText();
+          assert.ok(heading.includes(title), `${lang} login: ${heading}`);
+          await page.locator('[data-password-toggle]').click();
+          assert.equal(await page.locator('#password').getAttribute('type'), 'text');
+        }
+        query.set('ui_locales', 'en');
+      }
       await page.goto(`${base}/auth?${query}`);
       if (!owner) {
+        assert.equal(await page.locator('#kc-header-wrapper').innerText(), 'Meridian');
+        assert.equal(await page.locator('#kc-login').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(29, 78, 216)');
+        if (process.env.PREVIEW_DIR) await page.screenshot({path: path.join(process.env.PREVIEW_DIR, 'login.png'), fullPage: true});
+        await page.setViewportSize({width: 360, height: 760});
+        await page.emulateMedia({colorScheme: 'dark'});
         assert.match(await page.locator('#kc-page-title').innerText(), /One account for Law, Tech and Hygiene/);
         await page.locator('#kc-registration a').click({timeout: 5000});
+        if (process.env.PREVIEW_DIR) await page.screenshot({path: path.join(process.env.PREVIEW_DIR, 'register.png'), fullPage: true});
+        assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+        assert.equal(await page.locator('#kc-register-form [type=submit]').evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(79, 216, 176)');
         assert.match(await page.locator('#kc-page-title').innerText(), /Already use one of these sites/);
         await page.locator('#username').fill('synthetic');
         await page.locator('#password').fill(password);

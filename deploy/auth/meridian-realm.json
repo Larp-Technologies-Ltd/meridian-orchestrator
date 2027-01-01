@@ -1,5 +1,6 @@
 {
   "realm": "meridian",
+  "loginTheme": "meridian",
   "enabled": true,
   "registrationAllowed": true,
   "registrationEmailAsUsername": false,
